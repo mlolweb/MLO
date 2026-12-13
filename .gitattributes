@@ -1,0 +1,6 @@
+* text=auto
+*.lua text eol=crlf
+*.toc text eol=crlf
+*.tga binary
+*.blp binary
+*.ttf binary
