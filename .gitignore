@@ -1,0 +1,11 @@
+dev/
+*.zip
+dist/
+backups/
+.DS_Store
+Thumbs.db
+desktop.ini
+*.bak
+*.tmp
+.vscode/
+.idea/
