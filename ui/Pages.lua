@@ -1,4 +1,4 @@
--- MLO - ui/Pages.lua: built-in General and Profiles pages
+-- MLO - ui/Pages.lua: built-in Settings and Profiles pages
 -- Created by Sorcher @ Icecrown
 local ADDON, ns = ...
 local MLO, U, T = ns.MLO, ns.Util, ns.Theme
@@ -16,7 +16,7 @@ end
 
 Pages.General = adapter({
 	id = "__general",
-	name = "General",
+	name = "Settings",
 	desc = "Appearance and behaviour of the MLO hub. These settings are part of the active profile.",
 	version = MLO.version,
 	settings = {
@@ -35,7 +35,7 @@ Pages.General = adapter({
 		{ type = "execute", label = "Reset window position", desc = "Moves the window back to the centre of the screen.",
 			func = function() if ns.Window then ns.Window.ResetPosition() end end },
 		{ type = "header", label = "Minimap" },
-		{ type = "toggle", label = "Show minimap button", desc = "Left-click: toggle the window. Right-click: General page. Drag: move it around the minimap.",
+		{ type = "toggle", label = "Show minimap button", desc = "Left-click: toggle the window. Right-click: Settings page. Drag: move it around the minimap.",
 			get = function() return not G().minimap.hide end,
 			set = function(_, v) G().minimap.hide = not v; ns.Minimap.Update() end },
 		{ type = "header", label = "Chat" },

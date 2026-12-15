@@ -1,0 +1,67 @@
+-- MLO Extra Settings plugin (Leatrix Plus-style QoL)
+-- Created by Sorcher @ Icecrown
+--
+-- Quality of life options for automation, social, chat layout, text, interface,
+-- frames and system options in one MLO plugin.
+local ADDON, ns = ...
+local ES = ns.ExtraSettings or {}
+ns.ExtraSettings = ES
+
+local P
+
+local def = {
+	id = "extrasettings",
+	name = "Extra Settings",
+	version = "0.1.1",
+	category = "General",
+	desc = "Quality of life options for automation, social, chat layout, interface and more (Leatrix Plus-style).",
+	icon = "Interface\\Icons\\INV_Misc_Gear_02",
+	defaultEnabled = false,
+	reloadOnToggle = true,
+	defaults = ES.defaults,
+	settings = {},
+	settingsTabs = ES.BuildSettingsTabs(),
+}
+
+function def:OnInitialize()
+	P = self
+	ES.Bind(self)
+end
+
+function def:OnEnable()
+	ES.RegisterModuleEvents(self)
+	ES.Enable()
+end
+
+function def:OnDisable()
+	ES.Disable()
+end
+
+function def:OnSettingChanged(key, value)
+	ES.Refresh(key)
+end
+
+function def:OnProfileChanged()
+	ES.Bind(self)
+	if self:IsRunning() then
+		ES.Disable()
+		ns.Events.UnregisterAll(self)
+		ES.RegisterModuleEvents(self)
+		ES.Enable()
+	end
+end
+
+function def:slash(msg)
+	msg = string.lower(tostring(msg or ""):gsub("^%s+", ""))
+	if msg == "" or msg == "config" or msg == "options" then
+		if _G.MLO and _G.MLO.OpenPlugin then
+			_G.MLO:OpenPlugin(self.id)
+		end
+		return
+	end
+	self:Print("Usage: /mlo extrasettings")
+end
+
+if _G.MLO and _G.MLO.RegisterPlugin then
+	P = _G.MLO:RegisterPlugin(def) or P
+end

@@ -39,3 +39,15 @@ plugins\MLO_fasterkeypress\Defaults.lua
 plugins\MLO_fasterkeypress\Engine.lua
 plugins\MLO_fasterkeypress\Editor.lua
 plugins\MLO_fasterkeypress\MLO_fasterkeypress.lua
+
+plugins\MLO_extrasettings\Defaults.lua
+plugins\MLO_extrasettings\Core.lua
+plugins\MLO_extrasettings\Automation.lua
+plugins\MLO_extrasettings\Social.lua
+plugins\MLO_extrasettings\System.lua
+plugins\MLO_extrasettings\Text.lua
+plugins\MLO_extrasettings\Chat.lua
+plugins\MLO_extrasettings\Interface.lua
+plugins\MLO_extrasettings\Frames.lua
+plugins\MLO_extrasettings\Schema.lua
+plugins\MLO_extrasettings\MLO_extrasettings.lua

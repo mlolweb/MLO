@@ -615,6 +615,24 @@ Types.header = {
 
 -- description (wrapping text: one TOPLEFT anchor, SetWidth, word wrap, no SetHeight) --
 local DESC_SIZE = { small = 11, medium = 12, large = 14 }
+
+local function DescFontSize(e)
+	local fs = e and e.fontSize
+	if type(fs) == "number" then return fs end
+	return DESC_SIZE[fs] or 12
+end
+
+local function ApplyDescFont(f)
+	local e = f.entry
+	local size = DescFontSize(e)
+	local path = U.Eval(e.fontFile, f.adapter)
+	if type(path) ~= "string" or path == "" then path = T.FONT end
+	local ok = f.text:SetFont(path, size, "")
+	if not ok then
+		f.text:SetFont(T.FONT, size, "")
+	end
+end
+
 Types.description = {
 	create = function(parent)
 		local f = CreateFrame("Frame", nil, parent)
@@ -628,7 +646,7 @@ Types.description = {
 	setup = function(f, width)
 		local e = f.entry
 		f:SetWidth(width)
-		f.text:SetFont(T.FONT, DESC_SIZE[e.fontSize] or 12, "")
+		ApplyDescFont(f)
 		f.text:SetWidth(width)
 		local s = U.Eval(e.label, f.adapter)
 		if s == nil then s = U.Eval(e.text, f.adapter) end
@@ -641,7 +659,19 @@ Types.description = {
 		f:SetHeight(h)
 		return h
 	end,
-	refresh = function() end,
+	refresh = function(f)
+		local e = f.entry
+		if not e then return end
+		local oldH = f:GetHeight() or 0
+		ApplyDescFont(f)
+		local s = U.Eval(e.label, f.adapter)
+		if s == nil then s = U.Eval(e.text, f.adapter) end
+		f.text:SetText(tostring(s or ""))
+		Types.description.measure(f)
+		if ns.Renderer and math.abs((f:GetHeight() or 0) - oldH) > 1 then
+			ns.Renderer.Layout()
+		end
+	end,
 	isStatic = true,
 }
 

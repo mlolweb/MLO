@@ -41,6 +41,9 @@ local procs_grouped_by_CD = {
                 31856, -- Darkmoon Card: Crusade
                 31857, -- Darkmoon Card: Wrath
     },
+    [45] = {
+        50366,  50359, -- Althor's Abacus (heroic / normal)
+    },
     [50] = {
         54588,  54572, -- Charred Twilight Scale
                 64790, -- Blood of the Old God

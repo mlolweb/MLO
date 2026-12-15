@@ -250,11 +250,11 @@ local function StopListen()
 	listenMode = nil
 	pendingBinding = nil
 	if addBtn then
-		addBtn.text:SetText("Add key")
+		addBtn.text:SetText("Add")
 		addBtn.text:SetTextColor(unpack(C.text))
 	end
 	if remBtn then
-		remBtn.text:SetText("Remove keybind")
+		remBtn.text:SetText("Remove")
 		remBtn.text:SetTextColor(unpack(C.text))
 	end
 	if previewText then previewText:SetText("") end
@@ -272,14 +272,14 @@ local function StartListen(mode)
 	pendingBinding = nil
 	if previewText then previewText:SetText("") end
 
-	addBtn.text:SetText(mode == "add" and "press keys" or "Add key")
+	addBtn.text:SetText(mode == "add" and "press keys" or "Add")
 	if mode == "add" then
 		addBtn.text:SetTextColor(unpack(LISTEN_GREEN))
 	else
 		addBtn.text:SetTextColor(unpack(C.text))
 	end
 
-	remBtn.text:SetText(mode == "remove" and "press keys" or "Remove keybind")
+	remBtn.text:SetText(mode == "remove" and "press keys" or "Remove")
 	if mode == "remove" then
 		remBtn.text:SetTextColor(unpack(LISTEN_GREEN))
 	else
@@ -339,7 +339,7 @@ local function BuildHelp()
 	line1:SetHeight(22)
 	line1:SetPoint("TOPLEFT", 0, 0)
 	line1:SetPoint("TOPRIGHT", 0, 0)
-	PlaceAfter(AppendText(line1, "Click Add key or Remove keybind, then press a key (or mouse button)."), nil, 0)
+	PlaceAfter(AppendText(line1, "Click Add or Remove, then press a key (or mouse button)."), nil, 0)
 
 	local line2 = CreateFrame("Frame", nil, helpRoot)
 	line2:SetHeight(22)
@@ -371,23 +371,23 @@ local function Build()
 	controls:EnableKeyboard(false)
 	controls:SetScript("OnKeyDown", OnCapture)
 
-	addBtn = MakeActionButton(controls, "Add key", CONTROLS_W, 24, function()
+	addBtn = MakeActionButton(controls, "Add", CONTROLS_W, 24, function()
 		StartListen("add")
 	end)
 	addBtn:SetPoint("TOPLEFT", 0, 0)
 	addBtn:SetScript("OnKeyDown", OnCapture)
 	addBtn:HookScript("OnEnter", function(self)
-		T.Tooltip(self, "Add key", "Click, then press a key. Click again to cancel.")
+		T.Tooltip(self, "Add", "Click, then press a key. Click again to cancel.")
 	end)
 	addBtn:HookScript("OnLeave", T.HideTooltip)
 
-	remBtn = MakeActionButton(controls, "Remove keybind", CONTROLS_W, 24, function()
+	remBtn = MakeActionButton(controls, "Remove", CONTROLS_W, 24, function()
 		StartListen("remove")
 	end)
 	remBtn:SetPoint("TOPLEFT", addBtn, "BOTTOMLEFT", 0, -4)
 	remBtn:SetScript("OnKeyDown", OnCapture)
 	remBtn:HookScript("OnEnter", function(self)
-		T.Tooltip(self, "Remove keybind", "Click, then press a key to remove. Click again to cancel.")
+		T.Tooltip(self, "Remove", "Click, then press a key to remove. Click again to cancel.")
 	end)
 	remBtn:HookScript("OnLeave", T.HideTooltip)
 

@@ -9,7 +9,7 @@ ns.Renderer = R
 local C = T.colors
 local type, ipairs, max = type, ipairs, math.max
 
-local PAD, GAP, HALF_GAP = 18, 10, 16
+local PAD, GAP, HALF_GAP, EXPAND_PAD = 18, 10, 16, 8
 local pane, child, container, header, tabBar
 local active = {}       -- { widget, entry }
 local hiddenState = {}  -- entry -> hidden at render
@@ -19,6 +19,11 @@ local renderWidth = 0   -- content width the rows were built with
 local activeTabId = {}  -- adapter.id -> tab id (UI state only)
 local reloadBaseline = {} -- setting id -> value when first changed this session
 local reloadPending = {}  -- setting id -> true while differs from baseline
+local expandBgs = {}    -- pooled sidebar-colored expand backgrounds
+local scrollToExpand    -- expandParent key to scroll into view after next layout
+local pendingScrollEntry -- entry table to scroll to (first newly shown)
+local pendingEnsureKey  -- expandParent key retained across layout settle
+local pendingEnsureEntry -- entry retained across layout settle
 
 local function AdapterKey(adapter)
 	return adapter and (adapter.id or adapter.name) or "?"
@@ -60,6 +65,65 @@ function R.GetActiveTabId(adapter)
 	return activeTabId[AdapterKey(adapter)]
 end
 
+function R.SetActiveTabId(adapterOrId, tabId)
+	local key
+	if type(adapterOrId) == "table" then
+		key = AdapterKey(adapterOrId)
+	else
+		key = tostring(adapterOrId or "")
+	end
+	if key ~= "" and key ~= "?" then
+		activeTabId[key] = tabId
+	end
+end
+
+local function HideExpandBgs()
+	local i
+	for i = 1, #expandBgs do
+		expandBgs[i]:Hide()
+	end
+end
+
+-- Texture on the scroll child (not a Frame): parent textures always paint behind
+-- child frames, so expand bands cannot cover the setting rows.
+local function AcquireExpandBg(index)
+	local bg = expandBgs[index]
+	if not bg then
+		bg = child:CreateTexture(nil, "BACKGROUND")
+		bg:SetTexture(T.WHITE)
+		local c = C.sidebar
+		bg:SetVertexColor(c[1], c[2], c[3], c[4] or 1)
+		expandBgs[index] = bg
+	end
+	return bg
+end
+
+-- Scroll so topWidget is visible; if lastWidget is set, prefer keeping the whole band in view.
+local function EnsureWidgetsVisible(topWidget, lastWidget)
+	if not pane or not topWidget or not child then return end
+	pane:Update()
+	local cTop = child:GetTop()
+	local wTop = topWidget:GetTop()
+	local botW = lastWidget or topWidget
+	local wBot = botW:GetBottom()
+	if not cTop or not wTop or not wBot then return end
+	local sh = pane.scroll:GetHeight() or 0
+	local cur = pane:GetScroll() or 0
+	local topDist = cTop - wTop
+	local botDist = cTop - wBot
+	local newScroll = cur
+	if topDist - PAD < cur then
+		newScroll = topDist - PAD
+	elseif botDist + PAD > cur + sh then
+		newScroll = botDist + PAD - sh
+		if topDist - PAD < newScroll then
+			newScroll = topDist - PAD
+		end
+	end
+	if newScroll < 0 then newScroll = 0 end
+	pane:SetScroll(newScroll)
+end
+
 function R.Init(parentPane)
 	pane = parentPane
 	child = pane.child
@@ -81,7 +145,15 @@ function R.Init(parentPane)
 			if v then current:Enable() else current:Disable() end
 		end
 	end
-	header.switch:SetScript("OnEnter", function(self) T.Tooltip(self, "Enabled", "Turn this plugin on or off. No reload needed.") end)
+	header.switch:SetScript("OnEnter", function(self)
+		local tip = "Turn this plugin on or off."
+		if current and current.reloadOnToggle then
+			tip = tip .. " A UI reload may be required."
+		else
+			tip = tip .. " No reload needed."
+		end
+		T.Tooltip(self, "Enabled", tip)
+	end)
 	header.switch:SetScript("OnLeave", T.HideTooltip)
 	header.line = T.Tex(child, "ARTWORK", C.line)
 	header.line:SetHeight(1)
@@ -90,6 +162,10 @@ function R.Init(parentPane)
 	tabBar.onSelect = function(id)
 		if not current then return end
 		activeTabId[AdapterKey(current)] = id
+		if ns.db and ns.db.global and ns.db.global.window then
+			ns.db.global.window.lastTab = id
+			ns.db.global.window.lastPage = current.id
+		end
 		R.Render(current, false)
 	end
 	container = CreateFrame("Frame", nil, child)
@@ -101,12 +177,17 @@ local function ContentWidth()
 	return max((pane.scroll:GetWidth() or 500) - PAD * 2, 200)
 end
 
+local function FullChildWidth()
+	return max(pane.scroll:GetWidth() or 500, 200)
+end
+
 local function ReleaseAll()
 	for i = #active, 1, -1 do
 		W.Release(active[i].widget)
 		active[i] = nil
 	end
 	for k in pairs(hiddenState) do hiddenState[k] = nil end
+	HideExpandBgs()
 end
 
 function R.Current() return current end
@@ -130,6 +211,7 @@ end
 function R.Layout()
 	if not current then return end
 	local width = ContentWidth()
+	local fullW = FullChildWidth()
 	-- title auto-width (capped) so the version label sits right after the text, not at the far edge
 	header.title:SetWidth(0)
 	local tw = header.title:GetStringWidth() or 0
@@ -162,13 +244,17 @@ function R.Layout()
 
 	local half = (width - HALF_GAP) / 2
 	local y, rowH, col = 0, 0, 0
+	local widgetY = {} -- index -> top y in container
+	local widgetH = {}
 	for i, rec in ipairs(active) do
 		local w, e = rec.widget, rec.entry
 		local isHalf = e.width == "half" and e.type ~= "header" and e.type ~= "description"
 		if isHalf and col == 1 then
 			w:ClearAllPoints()
 			w:SetPoint("TOPLEFT", container, "TOPLEFT", half + HALF_GAP, -y)
+			widgetY[i] = y
 			rowH = max(rowH, W.Measure(w))
+			widgetH[i] = rowH
 			col = 0
 			y = y + rowH + GAP
 			rowH = 0
@@ -177,7 +263,9 @@ function R.Layout()
 			if e.type == "header" and i > 1 then y = y + 8 end
 			w:ClearAllPoints()
 			w:SetPoint("TOPLEFT", container, "TOPLEFT", 0, -y)
+			widgetY[i] = y
 			local h = W.Measure(w)
+			widgetH[i] = h
 			if isHalf then
 				col = 1
 				rowH = h
@@ -188,8 +276,86 @@ function R.Layout()
 	end
 	if col == 1 then y = y + rowH + GAP end
 	container:SetHeight(max(y, 1))
+
+	-- Expand groups: sidebar-coloured bands full scroll-child width (padding, not margin)
+	HideExpandBgs()
+	local groups, orderKeys = {}, {}
+	local i
+	for i, rec in ipairs(active) do
+		local key = rec.entry and rec.entry.expandParent
+		if key then
+			local g = groups[key]
+			if not g then
+				g = { first = i, last = i, top = widgetY[i] or 0, bottom = (widgetY[i] or 0) + (widgetH[i] or 0) }
+				groups[key] = g
+				orderKeys[#orderKeys + 1] = key
+			else
+				g.last = i
+				local top = widgetY[i] or 0
+				local bottom = top + (widgetH[i] or 0)
+				if top < g.top then g.top = top end
+				if bottom > g.bottom then g.bottom = bottom end
+			end
+		end
+	end
 	local belowLine = (tabBar:IsShown() and (tabH + 10) or 14)
 	pane:SetContentHeight(PAD + titleH + dh + 10 + 1 + belowLine + y + PAD)
+	-- child width is final after SetContentHeight/Update
+	local childW = max(child:GetWidth() or fullW, fullW)
+
+	local bi = 0
+	for _, key in ipairs(orderKeys) do
+		local g = groups[key]
+		bi = bi + 1
+		local bg = AcquireExpandBg(bi)
+		local h = (g.bottom - g.top) + EXPAND_PAD * 2
+		local yOff = -(g.top - EXPAND_PAD)
+		bg:ClearAllPoints()
+		-- Full content width (inset is padding on the rows, not a gap beside the band)
+		bg:SetPoint("TOPLEFT", container, "TOPLEFT", -PAD, yOff)
+		bg:SetWidth(childW)
+		bg:SetHeight(max(h, 1))
+		bg:Show()
+	end
+
+	-- Remember expand/entry scroll targets (applied after layout settles in Render)
+	if scrollToExpand then
+		pendingEnsureKey = scrollToExpand
+		scrollToExpand = nil
+		pendingEnsureEntry = nil
+	elseif pendingScrollEntry then
+		pendingEnsureEntry = pendingScrollEntry
+		pendingScrollEntry = nil
+		pendingEnsureKey = nil
+	end
+end
+
+local function ApplyPendingEnsureVisible()
+	local firstW, lastW
+	if pendingEnsureKey then
+		local key = pendingEnsureKey
+		pendingEnsureKey = nil
+		for _, rec in ipairs(active) do
+			if rec.entry and rec.entry.expandParent == key then
+				if not firstW then firstW = rec.widget end
+				lastW = rec.widget
+			end
+		end
+	elseif pendingEnsureEntry then
+		local want = pendingEnsureEntry
+		pendingEnsureEntry = nil
+		for _, rec in ipairs(active) do
+			if rec.entry == want then
+				firstW, lastW = rec.widget, rec.widget
+				break
+			end
+		end
+	end
+	if firstW then
+		EnsureWidgetsVisible(firstW, lastW)
+		return true
+	end
+	return false
 end
 
 function R.Render(adapter, keepScroll)
@@ -240,18 +406,24 @@ function R.Render(adapter, keepScroll)
 		active[#active + 1] = { widget = w, entry = e }
 	end
 	R.Layout()
-	pane:SetScroll(scrollPos)
+	local wantEnsure = pendingEnsureKey or pendingEnsureEntry
+	if not wantEnsure then
+		pane:SetScroll(scrollPos)
+	end
 	-- font metrics can settle a frame later in 3.3.5: lay out once more
 	local my = token
 	MLO:After(0, function()
-		if my == token and current == adapter then
-			-- 3.3.5 may report a 0 width before the first frame: rebuild rows at the real width
-			if math.abs(ContentWidth() - renderWidth) > 1 then
-				R.Render(adapter, true)
-			else
-				R.Layout()
-				pane:SetScroll(scrollPos)
-			end
+		if my ~= token or current ~= adapter then return end
+		-- 3.3.5 may report a 0 width before the first frame: rebuild rows at the real width
+		if math.abs(ContentWidth() - renderWidth) > 1 then
+			R.Render(adapter, not wantEnsure)
+			return
+		end
+		R.Layout()
+		if wantEnsure then
+			ApplyPendingEnsureVisible()
+		else
+			pane:SetScroll(scrollPos)
 		end
 	end)
 end
@@ -261,10 +433,25 @@ function R.RefreshStates()
 	if not current then return end
 	R.UpdateHeader()
 	local changed = false
+	local revealParent, revealEntry
 	for e, wasHidden in pairs(hiddenState) do
-		if (U.Eval(e.hidden, current) and true or false) ~= wasHidden then changed = true break end
+		local nowHidden = U.Eval(e.hidden, current) and true or false
+		if nowHidden ~= wasHidden then
+			changed = true
+			if wasHidden and not nowHidden then
+				if e.expandParent then
+					revealParent = e.expandParent
+				end
+				if not revealEntry then revealEntry = e end
+			end
+		end
 	end
 	if changed then
+		if revealParent then
+			scrollToExpand = revealParent
+		elseif revealEntry then
+			pendingScrollEntry = revealEntry
+		end
 		local a, my = current, token
 		MLO:After(0, function() if my == token and current == a then R.Render(a, true) end end)
 		return

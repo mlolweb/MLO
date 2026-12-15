@@ -685,10 +685,15 @@ local def = {
 						if d then d.fontFile = v end
 						if ICD.Icons then ICD.Icons.ApplySettings() end
 					end },
-				{ type = "description", label = function()
+				{ type = "description", label = "The quick brown fox 0123456789",
+					fontSize = 16,
+					fontFile = function()
+						local d = Icons()
+						return d and d.fontFile or ICD.DEFAULT_FONT
+					end },
+				{ type = "description", fontSize = "small", label = function()
 					local d = Icons()
-					local path = d and d.fontFile or ICD.DEFAULT_FONT
-					return "Preview: |cffddddddThe quick brown fox 0123456789|r\n" .. tostring(path)
+					return tostring(d and d.fontFile or ICD.DEFAULT_FONT)
 				end },
 			},
 		},

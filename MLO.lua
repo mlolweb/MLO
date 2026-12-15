@@ -47,6 +47,7 @@ end
 local PLUGIN_CONFLICTS = {
 	fasterkeypress = { "SnowfallKeyPress" },
 	icdtracker = { "TrinketCDs" },
+	extrasettings = { "Leatrix_Plus" },
 }
 
 function MLO.GetPluginConflictAddons(pluginId)
@@ -64,6 +65,9 @@ end
 
 function MLO.DisableAddonsAndReload(names)
 	if type(names) ~= "table" then return end
+	if ns.Window and ns.Window.RememberForReload then
+		ns.Window.RememberForReload()
+	end
 	for _, name in ipairs(names) do
 		if type(name) == "string" and MLO.IsAddonPresent(name) then
 			DisableAddOn(name)
@@ -73,6 +77,21 @@ function MLO.DisableAddonsAndReload(names)
 end
 
 local boot = {}
+local restoreQueued
+
+local function QueueWindowRestore()
+	if restoreQueued or not ns.db or not ns.Window then return end
+	local flag = ns.db.global.window and ns.db.global.window.restoreOpen
+	if not flag then return end
+	restoreQueued = true
+	-- After the world UI is up (Reload UI / login); short delay so plugins finish StartAll
+	MLO:After(0.3, function()
+		restoreQueued = false
+		if ns.Window and ns.Window.TryRestoreAfterReload then
+			ns.Window.TryRestoreAfterReload()
+		end
+	end)
+end
 
 local function Login()
 	if ns.loggedIn then return end
@@ -83,6 +102,7 @@ local function Login()
 		local c = "|cff" .. ns.accentHex
 		DEFAULT_CHAT_FRAME:AddMessage(c .. "MLO|r |cff909090v" .. MLO.version .. "|r |cff808080- by Sorcher@Icecrown|r - type " .. c .. "/mlo|r")
 	end
+	QueueWindowRestore()
 end
 
 Events.Register(boot, "ADDON_LOADED", function(self, event, name)
@@ -97,4 +117,9 @@ end)
 Events.Register(boot, "PLAYER_LOGIN", function()
 	Events.Unregister(boot, "PLAYER_LOGIN")
 	if ns.db then Login() end
+end)
+
+-- Reload UI: world UI is ready here; catch restore if login timer was too early
+Events.Register(boot, "PLAYER_ENTERING_WORLD", function()
+	QueueWindowRestore()
 end)

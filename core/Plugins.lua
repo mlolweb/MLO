@@ -17,7 +17,7 @@ Plugins.order = order
 -- ids that would collide with slash commands or built-in pages
 local RESERVED = {
 	enable = true, disable = true, reset = true, version = true, help = true,
-	minimap = true, general = true, profiles = true,
+	minimap = true, settings = true, profiles = true,
 }
 
 local function Record(P)
@@ -79,8 +79,15 @@ function Plugins.SetEnabled(P, on)
 		st.pendingEnabled = on
 		return
 	end
+	local prev = rec.enabled and true or false
 	rec.enabled = on
 	if on then Start(P) else Stop(P) end
+	if P.reloadOnToggle and prev ~= on then
+		ns.needsReload = true
+		if ns.Window and ns.Window.ShowReloadBanner then
+			ns.Window.ShowReloadBanner()
+		end
+	end
 	if ns.Window then ns.Window.OnPluginStateChanged(P) end
 end
 

@@ -19,7 +19,11 @@ local defaults = {
 		plugins = {},
 	},
 	global = {
-		window = {},
+		window = {
+			lastPage = "__general",
+			lastTab = nil,
+			restoreOpen = false,
+		},
 	},
 }
 DB.defaults = defaults

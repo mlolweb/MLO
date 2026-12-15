@@ -56,7 +56,11 @@ local function CreateRow(parent)
 		local P = ns.Plugins.Find(r.id)
 		if P then if v then P:Enable() else P:Disable() end end
 	end
-	r.switch:SetScript("OnEnter", function(self) T.Tooltip(self, "Enable / disable", "No reload needed.") end)
+	r.switch:SetScript("OnEnter", function(self)
+		local P = ns.Plugins.Find(r.id)
+		local tip = (P and P.reloadOnToggle) and "A UI reload may be required." or "No reload needed."
+		T.Tooltip(self, "Enable / disable", tip)
+	end)
 	r.switch:SetScript("OnLeave", T.HideTooltip)
 	r:SetScript("OnEnter", function(self)
 		if self.id ~= selected then self.bg:SetVertexColor(1, 1, 1, 0.05) end
@@ -121,16 +125,21 @@ function Win.RefreshSidebar()
 		y = y + ROW_H + 2
 	end
 	cat("MLO")
-	row("__general", "General", "Interface\\Icons\\INV_Misc_Gear_01", false)
+	row("__general", "Settings", "Interface\\Icons\\INV_Misc_Gear_01", false)
 	row("__profiles", "Profiles", "Interface\\Icons\\INV_Misc_Book_09", false)
-	-- plugins grouped by category
+	-- plugins grouped by category (General, then Combat, then A-Z)
 	local cats, byCat = {}, {}
 	for _, P in ipairs(ns.Plugins.order) do
 		local c = P.category
 		if not byCat[c] then byCat[c] = {}; cats[#cats + 1] = c end
 		tinsert(byCat[c], P)
 	end
-	sort(cats, function(a, b) return a:lower() < b:lower() end)
+	local CAT_PRI = { General = 1, Combat = 2 }
+	sort(cats, function(a, b)
+		local pa, pb = CAT_PRI[a] or 100, CAT_PRI[b] or 100
+		if pa ~= pb then return pa < pb end
+		return a:lower() < b:lower()
+	end)
 	for _, c in ipairs(cats) do
 		y = y + 4
 		cat(c)
@@ -400,6 +409,7 @@ function Win.Build()
 	rb:SetScript("OnEnter", function(self) self:SetBackdropColor(unpack(C.widgetHover)) end)
 	rb:SetScript("OnLeave", function(self) self:SetBackdropColor(unpack(C.widget)) end)
 	rb:SetScript("OnClick", function()
+		Win.RememberForReload()
 		if banner.mode == "conflict" and banner.conflictAddons then
 			MLO.DisableAddonsAndReload(banner.conflictAddons)
 		else
@@ -483,18 +493,48 @@ function Win.UpdateConflictBanner()
 	UpdateBanner()
 end
 
+function Win.RememberForReload()
+	if not ns.db then return end
+	local w = ns.db.global.window
+	local page = selected
+	local cur = ns.Renderer and ns.Renderer.Current and ns.Renderer.Current()
+	if cur and cur.id then page = cur.id end
+	w.lastPage = page or w.lastPage or "__general"
+	if ns.Renderer and ns.Renderer.GetActiveTabId then
+		local a = Adapter(w.lastPage)
+		w.lastTab = (a and ns.Renderer.GetActiveTabId(a)) or nil
+	end
+	-- Use 1 (not true): AceDB strips values that equal defaults; default is false
+	w.restoreOpen = 1
+end
+
+function Win.TryRestoreAfterReload()
+	if not ns.db then return end
+	local w = ns.db.global.window
+	if not w.restoreOpen then return end
+	w.restoreOpen = false
+	local page = w.lastPage or "__general"
+	local tab = w.lastTab
+	Win.Open(page, tab)
+end
+
 function Win.Select(id)
 	if not frame then return end
 	local a = Adapter(id)
 	if not a then id = "__general"; a = ns.Pages.General end
 	selected = id
-	if ns.db then ns.db.global.window.lastPage = id end
+	if ns.db then
+		ns.db.global.window.lastPage = id
+		if ns.Renderer and ns.Renderer.GetActiveTabId then
+			ns.db.global.window.lastTab = ns.Renderer.GetActiveTabId(a)
+		end
+	end
 	StyleAllRows()
 	ns.Renderer.Render(a)
 	UpdateBanner()
 end
 
-function Win.Open(id)
+function Win.Open(id, tabId)
 	if not ns.db then return end
 	Win.Build()
 	if compact then Win.SetCompactHeader(false) end
@@ -502,8 +542,12 @@ function Win.Open(id)
 	combatHidden = false
 	frame:Show()
 	Win.RefreshSidebar()
-	if id or first then
-		Win.Select(id or ns.db.global.window.lastPage or selected)
+	local page = id or (first and (ns.db.global.window.lastPage or selected)) or nil
+	if page then
+		if tabId and ns.Renderer and ns.Renderer.SetActiveTabId then
+			ns.Renderer.SetActiveTabId(page, tabId)
+		end
+		Win.Select(page)
 	else
 		UpdateBanner()
 	end
