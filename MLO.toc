@@ -2,7 +2,7 @@
 ## Title: MLO |cff606060- by Sorcher|r
 ## Notes: Modular feature hub: plugins and their settings in one modern window.
 ## Author: Sorcher @ Icecrown
-## Version: 0.1.0
+## Version: 1.0
 ## SavedVariables: MLODB
 ## OptionalDeps: OmniCC, Bartender4, Dominos, ElvUI, LibSharedMedia-3.0
 ## X-Category: Utility

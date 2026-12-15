@@ -12,7 +12,7 @@ local P
 local def = {
 	id = "extrasettings",
 	name = "Extra Settings",
-	version = "0.1.1",
+	version = "1.0",
 	category = "General",
 	desc = "Quality of life options for automation, social, chat layout, interface and more.",
 	icon = "Interface\\Icons\\INV_Misc_Gear_02",

@@ -7,7 +7,8 @@ _G.MLO = MLO
 ns.MLO = MLO
 
 MLO.name = "MLO"
-MLO.version = GetAddOnMetadata(ADDON, "Version") or "0.1.0"
+-- Set here, not from the TOC. 3.3.5 keeps the TOC version from client startup, so /reload would still print the old number.
+MLO.version = "1.0"
 MLO.author = "Sorcher @ Icecrown"
 
 -- Message bus: MLO:RegisterMessage / UnregisterMessage / UnregisterAllMessages / SendMessage

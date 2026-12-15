@@ -12,7 +12,7 @@ local P
 local def = {
 	id = "fasterkeypress",
 	name = "Faster Key Press",
-	version = "0.1.0",
+	version = "1.0",
 	category = "Combat",
 	desc = "Accelerate key bindings so they activate by key press rather than key release.",
 	icon = "Interface\\Icons\\INV_Misc_Key_03",

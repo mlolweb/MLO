@@ -382,7 +382,10 @@ Types.range = {
 		local e = f.entry
 		f:SetWidth(width)
 		local cw = ApplyCollision(f, "topright")
-		f.label:SetWidth(max(width - 64 - cw, 40))
+		local gap = cw > 0 and (cw + 4) or 0
+		f.edit:ClearAllPoints()
+		f.edit:SetPoint("TOPRIGHT", -gap, 1)
+		f.label:SetWidth(max(width - 64 - gap, 40))
 		f.label:SetText(Label(e, f.adapter))
 		f.lock = true
 		f.slider:SetMinMaxValues(e.min or 0, e.max or 1)
@@ -400,7 +403,12 @@ Types.range = {
 		if not f.edit.hasFocus then f.edit:SetText(RangeText(e, v)) end
 		local w = f:GetWidth() or 200
 		local cw = ApplyCollision(f, "topright")
-		if f.label then f.label:SetWidth(max(w - 64 - cw, 40)) end
+		local gap = cw > 0 and (cw + 4) or 0
+		if f.edit then
+			f.edit:ClearAllPoints()
+			f.edit:SetPoint("TOPRIGHT", -gap, 1)
+		end
+		if f.label then f.label:SetWidth(max(w - 64 - gap, 40)) end
 	end,
 }
 

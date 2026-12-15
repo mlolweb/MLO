@@ -324,6 +324,11 @@ end
 local function AuraCheck(self, swapped)
 	if not self.item then return end
 	local stacks, duration, expiration, procSpellID = CheckProc(self.item)
+	-- Weapon enchants often sit on the player as a duration-0 aura the whole
+	-- time the weapon is equipped. That is not the proc. A real proc has a timer.
+	if self.procType == "enchant" and duration == 0 then
+		duration = nil
+	end
 	if duration == 0 then
 		self.item.applied = true
 		self.stacksText:SetText(stacks or "")
