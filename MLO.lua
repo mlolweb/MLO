@@ -14,33 +14,49 @@ function MLO:OpenPlugin(id) ns.Window.Open(id) end
 ---------------------------------------------------------------------------
 -- Addon enable/load helpers (ACP-style via GetAddOnInfo / IsAddOnLoaded)
 -- GetAddOnInfo returns: name, title, notes, enabled, loadable, reason, security
+-- Resolve by index scan first — GetAddOnInfo("Name") is unreliable on some 3.3.5 cores.
 ---------------------------------------------------------------------------
+
+local function ResolveAddon(folder)
+	if type(folder) ~= "string" or folder == "" then return nil end
+	local want = string.lower(folder)
+	local n = 0
+	if GetNumAddOns then n = tonumber(GetNumAddOns()) or 0 end
+	local i
+	for i = 1, n do
+		local name, _, _, enabled, loadable, reason = GetAddOnInfo(i)
+		if type(name) == "string" and name ~= "" and string.lower(name) == want then
+			return name, enabled, loadable, reason
+		end
+	end
+	return nil
+end
 
 -- Folder name is present in the AddOns list (not MISSING).
 function MLO.IsAddonPresent(name)
-	if type(name) ~= "string" or name == "" then return false end
-	local addonName, _, _, _, _, reason = GetAddOnInfo(name)
-	return addonName ~= nil and reason ~= "MISSING"
+	local addonName = ResolveAddon(name)
+	return addonName ~= nil
 end
 
 -- Checked to load on next login/reload (ACP "enabled" column).
 function MLO.IsAddonEnabled(name)
-	if type(name) ~= "string" or name == "" then return false end
-	local addonName, _, _, enabled, _, reason = GetAddOnInfo(name)
-	if not addonName or reason == "MISSING" then return false end
+	local addonName, enabled = ResolveAddon(name)
+	if not addonName then return false end
 	return enabled and true or false
 end
 
 -- Currently loaded in this session.
 function MLO.IsAddonLoaded(name)
 	if type(name) ~= "string" or name == "" then return false end
-	return IsAddOnLoaded(name) and true or false
+	if IsAddOnLoaded(name) then return true end
+	local addonName = ResolveAddon(name)
+	return addonName and IsAddOnLoaded(addonName) and true or false
 end
 
 -- Conflict if the addon is enabled for load and/or already loaded this session.
 function MLO.AddonConflicts(name)
-	if not MLO.IsAddonPresent(name) then return false end
-	return MLO.IsAddonEnabled(name) or MLO.IsAddonLoaded(name)
+	if MLO.IsAddonLoaded(name) then return true end
+	return MLO.IsAddonEnabled(name)
 end
 
 -- Plugin id -> replacement addon folder names (show warning while both active).

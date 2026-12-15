@@ -57,17 +57,24 @@ local function ApplyActionText()
 	end
 end
 
--- Alpha hide (restorable) instead of replacing :Show permanently
+-- Combat text calls :Show on every hit, so a one-shot Hide does not stick.
 local function ApplyPortraitNumbers()
 	local hide = ES.IsRunning() and ES.Get("NoHitIndicators")
-	if PlayerHitIndicator then
-		PlayerHitIndicator:SetAlpha(hide and 0 or 1)
-		if hide then PlayerHitIndicator:Hide() end
+	local function Bind(fs)
+		if not fs then return end
+		fs:SetAlpha(hide and 0 or 1)
+		if hide then fs:Hide() end
+		if not fs.MLOESHitHook then
+			fs.MLOESHitHook = true
+			hooksecurefunc(fs, "Show", function(self)
+				if ES.IsRunning() and ES.Get("NoHitIndicators") then
+					self:Hide()
+				end
+			end)
+		end
 	end
-	if PetHitIndicator then
-		PetHitIndicator:SetAlpha(hide and 0 or 1)
-		if hide then PetHitIndicator:Hide() end
-	end
+	Bind(PlayerHitIndicator)
+	Bind(PetHitIndicator)
 end
 
 local function RememberFont(fs)

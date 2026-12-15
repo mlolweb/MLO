@@ -7,6 +7,15 @@ local function On()
 	return function(a) return a:IsEnabled() end
 end
 
+local function CollisionFn(key)
+	return function()
+		if not ES.CollisionHint then return nil end
+		local hint = ES.CollisionHint(key)
+		if type(hint) == "string" and hint ~= "" then return hint end
+		return nil
+	end
+end
+
 local function Tog(key, label, desc, reload, hidden)
 	return {
 		type = "toggle",
@@ -16,6 +25,7 @@ local function Tog(key, label, desc, reload, hidden)
 		requiresReload = reload and true or nil,
 		hidden = hidden,
 		disabled = function(a) return not a:IsEnabled() end,
+		collision = CollisionFn(key),
 	}
 end
 
@@ -35,6 +45,7 @@ local function Rng(key, label, desc, minV, maxV, step, reload, hidden)
 		requiresReload = reload and true or nil,
 		hidden = hidden,
 		disabled = function(a) return not a:IsEnabled() end,
+		collision = CollisionFn(key),
 	}
 end
 
@@ -53,6 +64,9 @@ local function attachExpand(e)
 	local hidden = e and e.hidden
 	if type(hidden) == "function" then
 		e.expandParent = expandParentByFn[hidden]
+	end
+	if e and e.key and not e.collision then
+		e.collision = CollisionFn(e.key)
 	end
 	return e
 end

@@ -218,13 +218,14 @@ local function BuildExtras()
 	-- Volume: sits above the character frame (outside), follows it when moved
 	if not volHolder then
 		local holder = CreateFrame("Frame", "MLOESVolumeHolder", CharacterFrame)
-		holder:SetSize(160, 40)
-		holder:SetPoint("BOTTOM", CharacterFrame, "TOP", 0, 8)
+		holder:SetWidth(160)
+		holder:SetHeight(32)
+		holder:SetPoint("BOTTOM", CharacterFrame, "TOP", 0, 0)
 		holder:SetFrameStrata("HIGH")
 		holder:Hide()
 
 		local label = holder:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-		label:SetPoint("TOP", holder, "TOP", 0, 0)
+		label:SetPoint("BOTTOM", holder, "BOTTOM", 0, 14)
 		label:SetText("Volume: 100%")
 		holder.label = label
 
@@ -232,7 +233,7 @@ local function BuildExtras()
 		s:SetOrientation("HORIZONTAL")
 		s:SetHeight(14)
 		s:SetWidth(150)
-		s:SetPoint("TOP", label, "BOTTOM", 0, -4)
+		s:SetPoint("BOTTOM", holder, "BOTTOM", 0, 0)
 		s:SetMinMaxValues(0, 1)
 		s:SetValueStep(0.01)
 		s:EnableMouse(true)

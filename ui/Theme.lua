@@ -75,12 +75,13 @@ function T.Tex(parent, layer, c)
 	return t
 end
 
-function T.Tooltip(owner, title, text, extra)
-	if not title and not text then return end
+function T.Tooltip(owner, title, text, extra, collision)
+	if not title and not text and not collision then return end
 	GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
 	GameTooltip:ClearLines()
 	GameTooltip:AddLine(title or "", 1, 1, 1)
 	if text and text ~= "" then GameTooltip:AddLine(text, 0.8, 0.8, 0.85, 1) end
+	if collision and collision ~= "" then GameTooltip:AddLine(collision, 1, 0.35, 0.35, 1) end
 	if extra then GameTooltip:AddLine(extra, 1, 0.4, 0.4, 1) end
 	GameTooltip:Show()
 end

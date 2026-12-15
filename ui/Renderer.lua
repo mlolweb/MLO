@@ -155,6 +155,19 @@ function R.Init(parentPane)
 		T.Tooltip(self, "Enabled", tip)
 	end)
 	header.switch:SetScript("OnLeave", T.HideTooltip)
+	header.alert = CreateFrame("Frame", nil, child)
+	header.alert:SetPoint("TOPLEFT", child, "TOPLEFT", PAD, -PAD)
+	header.alert:Hide()
+	T.Backdrop(header.alert, { 0.32, 0.20, 0.05, 0.96 }, { 0.62, 0.42, 0.08, 1 })
+	header.alert.icon = header.alert:CreateTexture(nil, "ARTWORK")
+	header.alert.icon:SetTexture("Interface\\DialogFrame\\UI-Dialog-Icon-AlertNew")
+	header.alert.icon:SetWidth(16)
+	header.alert.icon:SetHeight(16)
+	header.alert.icon:SetPoint("TOPLEFT", 8, -8)
+	header.alert.text = T.Text(header.alert, 12, { 1, 0.88, 0.45, 1 })
+	header.alert.text:SetPoint("TOPLEFT", 30, -8)
+	header.alert.text:SetJustifyH("LEFT")
+	header.alert.text:SetWordWrap(true)
 	header.line = T.Tex(child, "ARTWORK", C.line)
 	header.line:SetHeight(1)
 	tabBar = W.CreateTabBar(child)
@@ -192,9 +205,38 @@ end
 
 function R.Current() return current end
 
+local function PageTitle(a)
+	if a and a.id == "extrasettings" and ns.ExtraSettings and ns.ExtraSettings.RefreshDisplayName then
+		ns.ExtraSettings.RefreshDisplayName(a)
+		return a.pageTitle or a.name or ""
+	end
+	return a and (a.name or "") or ""
+end
+
+local FKP_ELVUI_WARN = "ElvUI detected: only enable this if the similar feature in ElvUI > Keybinds window is disabled."
+
+local function AlertHeight(width)
+	local show = current and current.id == "fasterkeypress"
+		and MLO.IsAddonEnabled and MLO.IsAddonEnabled("ElvUI")
+	if not show then
+		header.alert:Hide()
+		return 0
+	end
+	local textW = max(width - 46, 80)
+	header.alert:SetWidth(width)
+	header.alert.text:SetWidth(textW)
+	header.alert.text:SetText(FKP_ELVUI_WARN)
+	local th = header.alert.text:GetStringHeight() or 16
+	if th < 16 then th = 16 end
+	header.alert:SetHeight(th + 16)
+	header.alert:Show()
+	return th + 16 + 8
+end
+
 function R.UpdateHeader()
 	if not current then return end
 	local a = current
+	header.title:SetText(PageTitle(a))
 	local v = a.version and a.version ~= "" and ("v" .. a.version) or ""
 	if a.isPlugin then
 		local on = a:IsEnabled()
@@ -212,6 +254,11 @@ function R.Layout()
 	if not current then return end
 	local width = ContentWidth()
 	local fullW = FullChildWidth()
+	local alertH = AlertHeight(width)
+	header.title:ClearAllPoints()
+	header.title:SetPoint("TOPLEFT", child, "TOPLEFT", PAD, -(PAD + alertH))
+	header.switch:ClearAllPoints()
+	header.switch:SetPoint("TOPRIGHT", child, "TOPRIGHT", -PAD, -(PAD + alertH + 2))
 	-- title auto-width (capped) so the version label sits right after the text, not at the far edge
 	header.title:SetWidth(0)
 	local tw = header.title:GetStringWidth() or 0
@@ -227,7 +274,7 @@ function R.Layout()
 	local titleH = max(header.title:GetHeight() or 18, 18)
 	local tabH = 0
 	header.line:ClearAllPoints()
-	header.line:SetPoint("TOPLEFT", child, "TOPLEFT", PAD, -(PAD + titleH + dh + 10))
+	header.line:SetPoint("TOPLEFT", child, "TOPLEFT", PAD, -(PAD + alertH + titleH + dh + 10))
 	header.line:SetWidth(width)
 	if tabBar:IsShown() then
 		tabBar:ClearAllPoints()
@@ -365,7 +412,7 @@ function R.Render(adapter, keepScroll)
 	ReleaseAll()
 	current = adapter
 	token = token + 1
-	header.title:SetText(adapter.name or "")
+	header.title:SetText(PageTitle(adapter))
 	header.desc:SetText(adapter.desc or "")
 	R.UpdateHeader()
 	local width = ContentWidth()

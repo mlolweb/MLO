@@ -42,6 +42,7 @@ plugins\MLO_fasterkeypress\MLO_fasterkeypress.lua
 
 plugins\MLO_extrasettings\Defaults.lua
 plugins\MLO_extrasettings\Core.lua
+plugins\MLO_extrasettings\Collisions.lua
 plugins\MLO_extrasettings\Automation.lua
 plugins\MLO_extrasettings\Social.lua
 plugins\MLO_extrasettings\System.lua

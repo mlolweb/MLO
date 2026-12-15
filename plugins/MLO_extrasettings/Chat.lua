@@ -156,10 +156,29 @@ local function ApplyChatLayout()
 		end
 	end
 
-	local maxLines = (ES.IsRunning() and ES.Get("MaxChatHstory")) and 4096 or 128
+end
+
+-- SetMaxLines wipes chat history in 3.3.5. Only call it to raise the cap, or to
+-- put it back after we raised it. Never stamp the default 128 on login.
+local appliedMaxLines
+local function SetAllMaxLines(n)
+	local i
 	for i = 1, NUM_CHAT_WINDOWS do
 		local f = _G["ChatFrame" .. i]
-		if f and f.SetMaxLines then f:SetMaxLines(maxLines) end
+		if f and f.SetMaxLines then f:SetMaxLines(n) end
+	end
+end
+
+local function ApplyMaxChatLines()
+	if ES.IsRunning() and ES.Get("MaxChatHstory") then
+		if appliedMaxLines == 4096 then return end
+		appliedMaxLines = 4096
+		SetAllMaxLines(4096)
+		return
+	end
+	if appliedMaxLines == 4096 then
+		appliedMaxLines = nil
+		SetAllMaxLines(128)
 	end
 end
 
@@ -222,7 +241,8 @@ local function SetupRecent()
 				local copy = _G.MLOESChatCopy
 				if not copy then
 					copy = CreateFrame("Frame", "MLOESChatCopy", UIParent)
-					copy:SetSize(500, 300)
+					copy:SetWidth(500)
+					copy:SetHeight(300)
 					copy:SetPoint("CENTER")
 					copy:SetFrameStrata("DIALOG")
 					ns.Theme.Backdrop(copy, { 0.08, 0.08, 0.1, 0.95 }, { 0.3, 0.3, 0.35, 1 })
@@ -257,9 +277,27 @@ end
 
 function M:Apply()
 	ApplyChat()
+	ApplyMaxChatLines()
 	SetupEasyResize()
 	SetupRecent()
 end
+
+local CHAT_KEYS = {
+	NoChatButtons = true,
+	MoreFontSizes = true,
+	MaxChatHstory = true,
+	UseEasyChatResizing = true,
+	NoCombatLogTab = true,
+	UnclampChat = true,
+	MoveChatEditBoxToTop = true,
+	NoStickyChat = true,
+	UseArrowKeysInChat = true,
+	NoChatFade = true,
+	ClassColorsInChat = true,
+	UnivGroupColor = true,
+	RecentChatWindow = true,
+	AltClickInv = true,
+}
 
 function M:Refresh(key)
 	if key == "NoChatButtons" then
@@ -270,7 +308,15 @@ function M:Refresh(key)
 		ApplyFontSizes()
 		return
 	end
-	self:Apply()
+	if key == "MaxChatHstory" then
+		ApplyMaxChatLines()
+		return
+	end
+	-- Ignore non-chat keys (e.g. Manage frames) — full Apply used to call SetMaxLines and wipe chat.
+	if key and not CHAT_KEYS[key] then return end
+	ApplyChat()
+	SetupEasyResize()
+	SetupRecent()
 end
 
 function M:Enable()
@@ -281,6 +327,10 @@ function M:Disable()
 	ApplyChatButtons()
 	ApplyFontSizes()
 	ApplyChatLayout()
+	if appliedMaxLines == 4096 then
+		appliedMaxLines = nil
+		SetAllMaxLines(128)
+	end
 	if _G.MLOESChatCopy then _G.MLOESChatCopy:Hide() end
 end
 

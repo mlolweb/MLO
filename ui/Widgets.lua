@@ -40,13 +40,70 @@ end
 local function Hover(self)
 	local e = self.entry
 	if not e then return end
-	T.Tooltip(self, Label(e, self.adapter), U.Eval(e.desc, self.adapter), e.requiresReload and "Requires a UI reload" or nil)
+	local tip = U.Eval(e.desc, self.adapter)
+	T.Tooltip(self, Label(e, self.adapter), tip, e.requiresReload and "Requires a UI reload" or nil)
 end
 
 local function ApplyDisabled(w, disabled)
 	w.disabled = disabled and true or false
 	w:SetAlpha(disabled and 0.45 or 1)
 	if w.SetInteractive then w:SetInteractive(not disabled) end
+end
+
+-- Warning triangle at the end of a row. Tooltip is only on the icon.
+local WARN_W = 18
+
+local function EnsureWarn(f)
+	local b = f.collision
+	if b and b.icon then return b end
+	b = CreateFrame("Button", nil, f)
+	b:SetWidth(16)
+	b:SetHeight(16)
+	b:EnableMouse(true)
+	b:SetFrameLevel((f:GetFrameLevel() or 1) + 6)
+	b.icon = b:CreateTexture(nil, "OVERLAY")
+	b.icon:SetAllPoints()
+	b.icon:SetTexture("Interface\\DialogFrame\\UI-Dialog-Icon-AlertNew")
+	b:SetScript("OnEnter", function(self)
+		if not self.hint or self.hint == "" then return end
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:ClearLines()
+		GameTooltip:AddLine(self.hint, 1, 0.82, 0.2)
+		GameTooltip:Show()
+	end)
+	b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	b:SetScript("OnClick", function(self)
+		if not self.hint or self.hint == "" then return end
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:ClearLines()
+		GameTooltip:AddLine(self.hint, 1, 0.82, 0.2)
+		GameTooltip:Show()
+	end)
+	f.collision = b
+	return b
+end
+
+local function ApplyCollision(f, place)
+	local e = f.entry
+	local text = e and U.Eval(e.collision, f.adapter) or nil
+	local b = f.collision
+	if type(text) ~= "string" or text == "" then
+		if b then
+			b.hint = nil
+			b:Hide()
+		end
+		return 0
+	end
+	b = EnsureWarn(f)
+	b.hint = text
+	b:ClearAllPoints()
+	if place == "topright" then
+		b:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, -1)
+	else
+		b:SetPoint("RIGHT", f, "RIGHT", 0, 0)
+	end
+	b:Show()
+	return WARN_W
 end
 
 ---------------------------------------------------------------------------
@@ -214,10 +271,16 @@ Types.toggle = {
 	end,
 	setup = function(f, width)
 		f:SetWidth(width)
-		f.label:SetWidth(width - 40)
+		local cw = ApplyCollision(f, "right")
+		f.label:SetWidth(max(width - 40 - cw, 40))
 		f.label:SetText(Label(f.entry, f.adapter))
 	end,
-	refresh = function(f) f.switch:SetChecked(GetValue(f)) end,
+	refresh = function(f)
+		f.switch:SetChecked(GetValue(f))
+		local w = f:GetWidth() or 200
+		local cw = ApplyCollision(f, "right")
+		if f.label then f.label:SetWidth(max(w - 40 - cw, 40)) end
+	end,
 }
 
 -- range --------------------------------------------------------------------
@@ -318,7 +381,8 @@ Types.range = {
 	setup = function(f, width)
 		local e = f.entry
 		f:SetWidth(width)
-		f.label:SetWidth(width - 64)
+		local cw = ApplyCollision(f, "topright")
+		f.label:SetWidth(max(width - 64 - cw, 40))
 		f.label:SetText(Label(e, f.adapter))
 		f.lock = true
 		f.slider:SetMinMaxValues(e.min or 0, e.max or 1)
@@ -334,6 +398,9 @@ Types.range = {
 		f.slider:SetValue(v)
 		f.lock = false
 		if not f.edit.hasFocus then f.edit:SetText(RangeText(e, v)) end
+		local w = f:GetWidth() or 200
+		local cw = ApplyCollision(f, "topright")
+		if f.label then f.label:SetWidth(max(w - 64 - cw, 40)) end
 	end,
 }
 
@@ -397,7 +464,8 @@ Types.select = {
 	end,
 	setup = function(f, width)
 		f:SetWidth(width)
-		f.label:SetWidth(width)
+		local cw = ApplyCollision(f, "topright")
+		f.label:SetWidth(max(width - cw, 40))
 		f.label:SetText(Label(f.entry, f.adapter))
 		f.button:SetWidth(min(width, 260))
 	end,
@@ -407,6 +475,9 @@ Types.select = {
 		local text = type(values) == "table" and values[cur]
 		if text == nil then text = (cur ~= nil and tostring(cur)) or (f.entry.placeholder or "Select...") end
 		f.button.text:SetText(text)
+		local w = f:GetWidth() or 200
+		local cw = ApplyCollision(f, "topright")
+		if f.label then f.label:SetWidth(max(w - cw, 40)) end
 	end,
 }
 
@@ -525,7 +596,8 @@ Types.input = {
 	end,
 	setup = function(f, width)
 		f:SetWidth(width)
-		f.label:SetWidth(width)
+		local cw = ApplyCollision(f, "topright")
+		f.label:SetWidth(max(width - cw, 40))
 		f.label:SetText(Label(f.entry, f.adapter))
 		f.edit:SetWidth(min(width - 80, 260))
 		f.edit:SetMaxLetters(f.entry.maxLetters or 0)
@@ -535,6 +607,9 @@ Types.input = {
 		local v = GetValue(f)
 		f.edit:SetText(v ~= nil and tostring(v) or "")
 		f.edit:SetCursorPosition(0)
+		local w = f:GetWidth() or 200
+		local cw = ApplyCollision(f, "topright")
+		if f.label then f.label:SetWidth(max(w - cw, 40)) end
 	end,
 }
 
@@ -808,6 +883,10 @@ function W.Release(f)
 	f:Hide()
 	f:ClearAllPoints()
 	if f.edit and f.edit.ClearFocus then f.edit:ClearFocus() end
+	if f.collision then
+		f.collision.hint = nil
+		f.collision:Hide()
+	end
 	f.entry, f.adapter, f.disabled = nil, nil, nil
 	f:SetAlpha(1)
 	local pool = pools[f.kind]

@@ -199,12 +199,15 @@ local function OnMerchantShow()
 		local cost = GetRepairAllCost()
 		if cost and cost > 0 then
 			local useGuild = ES.Get("AutoRepairGuildFunds") and CanGuildBankRepair and CanGuildBankRepair()
+			local repaired = false
 			if useGuild then
 				RepairAllItems(1)
+				repaired = true
 			elseif GetMoney() >= cost then
 				RepairAllItems()
+				repaired = true
 			end
-			if ES.Get("AutoRepairShowSummary") then
+			if repaired and ES.Get("AutoRepairShowSummary") then
 				local plug = P()
 				if plug then plug:Print("Repaired for " .. GetCoinTextureString(cost) .. ".") end
 			end

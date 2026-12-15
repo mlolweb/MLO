@@ -14,7 +14,7 @@ local def = {
 	name = "Extra Settings",
 	version = "0.1.1",
 	category = "General",
-	desc = "Quality of life options for automation, social, chat layout, interface and more (Leatrix Plus-style).",
+	desc = "Quality of life options for automation, social, chat layout, interface and more.",
 	icon = "Interface\\Icons\\INV_Misc_Gear_02",
 	defaultEnabled = false,
 	reloadOnToggle = true,
@@ -26,11 +26,14 @@ local def = {
 function def:OnInitialize()
 	P = self
 	ES.Bind(self)
+	if ES.RefreshDisplayName then ES.RefreshDisplayName(self) end
 end
 
 function def:OnEnable()
 	ES.RegisterModuleEvents(self)
 	ES.Enable()
+	if ES.RefreshDisplayName then ES.RefreshDisplayName(self) end
+	if ns.Window and ns.Window.RefreshSidebar then ns.Window.RefreshSidebar() end
 end
 
 function def:OnDisable()
@@ -49,6 +52,7 @@ function def:OnProfileChanged()
 		ES.RegisterModuleEvents(self)
 		ES.Enable()
 	end
+	if ES.RefreshDisplayName then ES.RefreshDisplayName(self) end
 end
 
 function def:slash(msg)
@@ -64,4 +68,5 @@ end
 
 if _G.MLO and _G.MLO.RegisterPlugin then
 	P = _G.MLO:RegisterPlugin(def) or P
+	if P and ES.RefreshDisplayName then ES.RefreshDisplayName(P) end
 end

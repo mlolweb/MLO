@@ -181,7 +181,12 @@ function M:Apply()
 	ApplyCVars()
 	ApplyViewport()
 	SetupHooks()
-	if not ES.IsRunning() or not ES.Get("CombatPlates") then
+	if ES.IsRunning() and ES.Get("CombatPlates") then
+		if not InCombatLockdown() then
+			if platesSaved == nil then platesSaved = GetCVar("nameplateShowEnemies") end
+			SetCVar("nameplateShowEnemies", 0)
+		end
+	else
 		RestoreCombatPlates()
 	end
 end
