@@ -213,6 +213,9 @@ function Win.Build()
 			if frame:IsShown() then
 				combatHidden = true
 				frame:Hide()
+				if ns.FasterKeyPress and ns.FasterKeyPress.CancelListen then
+					ns.FasterKeyPress.CancelListen()
+				end
 			end
 		elseif event == "PLAYER_REGEN_ENABLED" then
 			if combatHidden then

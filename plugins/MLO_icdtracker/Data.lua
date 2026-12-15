@@ -575,7 +575,8 @@ function ICD.GetEquipSwapCD(slot, itemID)
 	elseif procType == "enchant" then
 		local link = _G.GetInventoryItemLink("player", slot)
 		if not link then return nil end
-		local ench = link:match("%d:(%d+)")
+		-- Prefer full item:id:enchant form; fall back to legacy digit:digit match.
+		local ench = link:match("item:%d+:(%d+)") or link:match("%d:(%d+)")
 		spell = ench and data.ENCHANTS[ench]
 		if not spell then return nil end
 		cd = data.ENCHANT_PROC_CD[spell] or 60

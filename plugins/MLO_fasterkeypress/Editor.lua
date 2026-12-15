@@ -498,6 +498,10 @@ local function Build()
 	root:Hide()
 end
 
+function FKP.CancelListen()
+	if listenMode then StopListen() end
+end
+
 function FKP.HelpMount(host)
 	if not helpRoot then BuildHelp() end
 	helpRoot:SetParent(host)

@@ -27,6 +27,7 @@ local UIParent = _G.UIParent
 local DB
 local frames = {}
 local itemsCache = {}
+local pendingItemInfo = {} -- itemID -> true while waiting for GET_ITEM_INFO_RECEIVED
 local PRECISION = { [0] = "%d", [1] = "%.1f" }
 local TEXT_OVERLAY_LEVEL = 30
 local enabled = false
@@ -46,13 +47,24 @@ local function PlayerInCombat()
 	return UnitAffectingCombat("player") or UnitGUID("boss1")
 end
 
+-- Enchant id from an inventory item link (string key for DB.ENCHANTS).
+local function EnchantIdFromLink(link)
+	if not link then return nil end
+	return link:match("item:%d+:(%d+)")
+end
+
 ---------------------------------------------------------------------------
 -- Item factories
 ---------------------------------------------------------------------------
 local function NewItem(itemID)
 	if not itemID then return end
 	local _, _, quality, ilvl, _, _, _, _, _, texture = GetItemInfo(itemID)
-	if not quality then return end
+	if not quality then
+		-- Client has not cached the item yet; retry on GET_ITEM_INFO_RECEIVED.
+		pendingItemInfo[itemID] = true
+		return
+	end
+	pendingItemInfo[itemID] = nil
 	local item = { ID = itemID, ilvl = ilvl, quality = quality, texture = texture }
 	itemsCache[itemID] = item
 	return item
@@ -90,12 +102,18 @@ local function NewNotTrinket(itemID, buffID)
 	return item
 end
 
+local function SyncSecureSlot(self)
+	if not self.secureBtn or InCombatLockdown() then return end
+	self.secureBtn:SetAttribute("item", self.slotID)
+end
+
 local function CheckOtherRing(self)
 	local other = self.slotID == 11 and 12 or 11
 	local itemID = GetInventoryItemID("player", other)
 	local buffID = DB.ASHEN_RINGS[itemID]
 	if buffID then
 		self.slotID = other
+		SyncSecureSlot(self)
 		return itemID, buffID
 	end
 end
@@ -106,8 +124,8 @@ local function GetItemForFrame(self)
 	if self.procType == "enchant" then
 		local link = GetInventoryItemLink("player", self.slotID)
 		if not link then return end
-		local enchID = link:match("%d:(%d+)")
-		local buffID = DB.ENCHANTS[enchID]
+		local enchID = EnchantIdFromLink(link)
+		local buffID = enchID and DB.ENCHANTS[enchID]
 		if item and item.spell_ID == buffID then return item end
 		if not buffID then
 			local _, _, hasCd = GetInventoryItemCooldown("player", self.slotID)
@@ -200,7 +218,31 @@ local function ToggleVisibility(self)
 	end
 end
 
+-- Always create the secure click button when possible (unlike upstream TrinketCDs,
+-- which skipped it when "hide ready" was on — that broke Use on click / chicken).
+local function EnsureSecureButton(self)
+	if self.secureBtn then
+		SyncSecureSlot(self)
+		return true
+	end
+	if InCombatLockdown() then
+		self.needSecureBtn = true
+		return false
+	end
+	local name = self:GetName() or ("MLOICDIcon" .. tostring(self.slotID))
+	local btn = CreateFrame("Button", name .. "Btn", self, "SecureActionButtonTemplate")
+	btn:SetAttribute("type1", "item")
+	btn:SetAttribute("item", self.slotID)
+	btn:SetAllPoints()
+	btn:SetScript("OnMouseDown", ICD.Controls.OnMouseDown)
+	btn.parent = self
+	self.secureBtn = btn
+	self.needSecureBtn = nil
+	return true
+end
+
 local function ToggleSecureButton(self)
+	EnsureSecureButton(self)
 	if not self.secureBtn then return end
 	local d = IconsDb()
 	local chicken = ICD.Controls and ICD.Controls.GetChickenId and ICD.Controls.GetChickenId()
@@ -432,6 +474,8 @@ local function OnEvent(self, event, arg1, arg2)
 		ToggleVisibility(self)
 		self:UnregisterEvent("MODIFIER_STATE_CHANGED")
 	elseif event == "PLAYER_REGEN_ENABLED" then
+		if self.needSecureBtn then EnsureSecureButton(self) end
+		ToggleSecureButton(self)
 		ToggleVisibility(self)
 		self:RegisterEvent("MODIFIER_STATE_CHANGED")
 	elseif event == "ITEM_UNLOCKED" then
@@ -475,15 +519,7 @@ local function CreateItemFrame(slotID)
 	self.cooldown:SetAllPoints()
 	if self.cooldown.SetEdgeScale then self.cooldown:SetEdgeScale(0) end
 
-	local d = IconsDb()
-	if not (d and d.hideReady) then
-		self.secureBtn = CreateFrame("Button", name .. "Btn", self, "SecureActionButtonTemplate")
-		self.secureBtn:SetAttribute("type1", "item")
-		self.secureBtn:SetAttribute("item", slotID)
-		self.secureBtn:SetAllPoints()
-		self.secureBtn:SetScript("OnMouseDown", ICD.Controls.OnMouseDown)
-		self.secureBtn.parent = self
-	end
+	EnsureSecureButton(self)
 
 	if not OmniCC then
 		self.cdText = self.cooldown:CreateFontString(nil, "OVERLAY")
@@ -527,6 +563,24 @@ local function CreateItemFrame(slotID)
 	RedrawFrame(self)
 	return self
 end
+
+---------------------------------------------------------------------------
+-- GET_ITEM_INFO_RECEIVED: finish icons that failed while the item was uncached
+---------------------------------------------------------------------------
+local infoWatcher = CreateFrame("Frame")
+infoWatcher:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+infoWatcher:SetScript("OnEvent", function(_, _, itemID)
+	itemID = tonumber(itemID)
+	if not itemID or not pendingItemInfo[itemID] then return end
+	pendingItemInfo[itemID] = nil
+	if not enabled then return end
+	for _, frame in pairs(frames) do
+		if GetInventoryItemID("player", frame.slotID) == itemID then
+			ItemUpdate(frame)
+			RedrawFrame(frame)
+		end
+	end
+end)
 
 ---------------------------------------------------------------------------
 -- Module API
@@ -607,6 +661,7 @@ end
 
 function Icons.OnDisable()
 	enabled = false
+	wipe(pendingItemInfo)
 	if ICD.Controls then ICD.Controls.dragUnlock = false end
 	for _, frame in pairs(frames) do
 		ICD.Glow.Stop(frame)

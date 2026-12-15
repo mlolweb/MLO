@@ -87,7 +87,11 @@ local function linkItemID(link)
 end
 
 local function RebuildSlot(slot)
+	-- Link can lag a moment behind equip; fall back to inventory item id.
 	slotItem[slot] = linkItemID(_G.GetInventoryItemLink("player", slot))
+	if not slotItem[slot] and type(_G.GetInventoryItemID) == "function" then
+		slotItem[slot] = _G.GetInventoryItemID("player", slot)
+	end
 end
 
 local function RebuildSlots()
@@ -591,6 +595,17 @@ local function OnEquipmentChanged(_, _, slot)
 	if type(slot) == "number" and slot >= 1 and slot <= 19 then
 		RebuildSlot(slot)
 		ApplyEquipSwapICD(slot, slotItem[slot])
+		-- Enchant parse needs the item link; it can lag one frame behind the item id.
+		if slotItem[slot] and not _G.GetInventoryItemLink("player", slot) and P then
+			local retrySlot, retryId = slot, slotItem[slot]
+			P:After(0, function()
+				if not enabled then return end
+				RebuildSlot(retrySlot)
+				if slotItem[retrySlot] == retryId then
+					ApplyEquipSwapICD(retrySlot, retryId)
+				end
+			end)
+		end
 	else
 		RebuildSlots()
 	end
