@@ -573,21 +573,29 @@ end
 ---------------------------------------------------------------------------
 -- Events
 ---------------------------------------------------------------------------
--- Mirror TrinketCDs equip-swap ICD onto gear/bar overlays (icons already do this themselves).
--- If this itemID still has a cached/active ICD, keep it instead of restarting.
+-- Mirror TrinketCDs equip-swap ICD onto gear/bar overlays (same rules as Icons.ItemChanged).
+-- Force 30 off: always restart full ICD on equip/re-equip (Ctrl+Left force CD).
+-- Force 30 on: keep only when remaining > 30s; otherwise start a fresh 30s.
 local function ApplyEquipSwapICD(slot, itemID)
 	if not enabled or not itemID then return end
-	local now = _G.GetTime()
-	local old = active[itemID]
-	if old and not old.test and old.start + old.duration > now then
-		RequestRefresh()
-		return
-	end
 	local cd, spell = ICD.GetEquipSwapCD and ICD.GetEquipSwapCD(slot, itemID)
 	if not cd then return end
+	local now = _G.GetTime()
 	local icons = db().icons
-	local dur = (icons and icons.force30) and 30 or cd
-	AddActive(itemID, now, dur, spell, "ITEM", false, false)
+	local old = active[itemID]
+	local remaining = 0
+	if old and not old.test then
+		remaining = old.start + old.duration - now
+	end
+	if icons and icons.force30 then
+		if remaining > 30 then
+			RequestRefresh()
+			return
+		end
+		AddActive(itemID, now, 30, spell, "ITEM", false, false)
+	else
+		AddActive(itemID, now, cd, spell, "ITEM", false, false)
+	end
 end
 
 local function OnEquipmentChanged(_, _, slot)
@@ -607,7 +615,16 @@ local function OnEquipmentChanged(_, _, slot)
 			end)
 		end
 	else
+		-- UNIT_INVENTORY_CHANGED has no slot: diff before/after and apply swap ICD.
+		local prev = {}
+		for s = 1, 19 do prev[s] = slotItem[s] end
 		RebuildSlots()
+		for s = 1, 19 do
+			local newId = slotItem[s]
+			if newId and newId ~= prev[s] then
+				ApplyEquipSwapICD(s, newId)
+			end
+		end
 	end
 	RequestRefresh()
 end
@@ -690,7 +707,10 @@ function Overlay.OnEnable(plugin)
 	enabled = true
 	ICD_LIB.RegisterCallback(CB_OWNER, "InternalCooldowns_Proc", OnProc)
 	plugin:RegisterEvent("PLAYER_ENTERING_WORLD", OnEnteringWorld)
-	plugin:RegisterEvent("PLAYER_EQUIPMENT_CHANGED", OnEquipmentChanged)
+	-- Stock 3.3.5: UNIT_INVENTORY_CHANGED (PLAYER_EQUIPMENT_CHANGED is post-WotLK).
+	plugin:RegisterEvent("UNIT_INVENTORY_CHANGED", function(_, _, unit)
+		if unit == "player" then OnEquipmentChanged() end
+	end)
 	plugin:RegisterEvent("PLAYER_REGEN_ENABLED", OnRegenEnabled)
 	plugin:RegisterEvent("ADDON_LOADED", OnAddonLoaded)
 	plugin:RegisterEvent("UPDATE_MACROS", OnMacrosChanged)

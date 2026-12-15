@@ -20,7 +20,14 @@ end
 
 local function SlotGlowEnabled(frame)
 	local d = IconsDb()
-	if not d or not d.glow or not d.glow.enabled then return false end
+	if not d then return false end
+	local itemID = frame.item and frame.item.ID
+	-- Per-trinket override (Trinkets tab) wins over Glow > Proc glow and per-slot toggles.
+	if itemID and ICD.TrinketGlowOverride then
+		local ov = ICD.TrinketGlowOverride(itemID)
+		if ov ~= nil then return ov end
+	end
+	if not d.glow or not d.glow.enabled then return false end
 	local slot = d.slots and d.slots[frame.slotID]
 	if slot and slot.glow == false then return false end
 	return true
@@ -29,14 +36,16 @@ end
 local function ButtonGlow_Update(r)
 	local f = r and r._ButtonGlow
 	if not f then return end
-	local width, height = r:GetSize()
+	local width, height = r:GetWidth(), r:GetHeight()
 	f:SetFrameLevel(r:GetFrameLevel() + GLOW_FRAMELEVEL)
-	f:SetSize(width * 1.4, height * 1.4)
+	f:SetWidth(width * 1.4)
+	f:SetHeight(height * 1.4)
 	f:ClearAllPoints()
 	f:SetPoint("TOPLEFT", r, "TOPLEFT", -width * 0.2, height * 0.2)
 	f:SetPoint("BOTTOMRIGHT", r, "BOTTOMRIGHT", width * 0.2, -height * 0.2)
 	if f.ants then
-		f.ants:SetSize(width * 1.4 * 0.85, height * 1.4 * 0.85)
+		f.ants:SetWidth(width * 1.4 * 0.85)
+		f.ants:SetHeight(height * 1.4 * 0.85)
 	end
 	f.throttle = (GLOW_FREQUENCY > 0) and (0.25 / GLOW_FREQUENCY * 0.01) or 0.01
 end
@@ -93,7 +102,14 @@ function Glow.ShowProc(frame, procSpellID)
 	else
 		Glow.Stop(frame)
 	end
-	if d and d.showProcIcon and procSpellID then
+	local itemID = frame.item and frame.item.ID
+	local wantSpell = false
+	if itemID and ICD.TrinketWantSpellIcon then
+		wantSpell = ICD.TrinketWantSpellIcon(itemID)
+	else
+		wantSpell = d and d.showProcIcon and true or false
+	end
+	if wantSpell and procSpellID then
 		local icon = select(3, _G.GetSpellInfo(procSpellID))
 		if icon then
 			frame.texture:SetTexture(icon)

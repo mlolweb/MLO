@@ -68,6 +68,8 @@ DB.TRINKET_PROC_ID = {
     [54571] = 75477,
     [50365] = 71636, -- Phylactery of the Nameless Lich
     [50360] = 71605,
+    [50366] = 71641, -- Althor's Abacus (45s ICD; not in TrinketCDs DB)
+    [50359] = 71610,
     [50348] = 71644, -- Dislodged Foreign Object
     [50353] = 71601,
     [50345] = 71572, -- Muradin's Spyglass
@@ -548,6 +550,9 @@ function ICD.BuildIconDefaults()
 		glow = { enabled = false, style = 1 },
 		slots = slots,
 		layoutSlot = 13,
+		-- Per itemId: { glow = bool|nil, procIcon = "item"|"spell"|nil }.
+		-- nil procIcon = item icon (trinket default). nil glow = follow Glow tab.
+		trinketOverrides = {},
 	}
 end
 

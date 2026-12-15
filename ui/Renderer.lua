@@ -24,6 +24,21 @@ local function AdapterKey(adapter)
 	return adapter and (adapter.id or adapter.name) or "?"
 end
 
+local function EvalSettingsList(settings, adapter)
+	if type(settings) == "function" then
+		local ok, res = pcall(settings, adapter)
+		if not ok then
+			U.ErrorHandler(res)
+			return { { type = "description", label = "Settings failed to build. Check Bugsack / chat for the error." } }
+		end
+		if type(res) ~= "table" then
+			return { { type = "description", label = "Settings builder returned nothing." } }
+		end
+		return res
+	end
+	return settings or {}
+end
+
 local function ResolveSettings(adapter)
 	local tabs = adapter.settingsTabs
 	if type(tabs) == "table" and #tabs > 0 then
@@ -34,9 +49,15 @@ local function ResolveSettings(adapter)
 			if t.id == want then chosen = t; break end
 		end
 		if chosen and chosen.id then activeTabId[key] = chosen.id end
-		return (chosen and chosen.settings) or {}, tabs, chosen and chosen.id
+		return EvalSettingsList(chosen and chosen.settings, adapter), tabs, chosen and chosen.id
 	end
-	return adapter.settings or {}, nil, nil
+	return EvalSettingsList(adapter.settings, adapter), nil, nil
+end
+
+function R.GetActiveTabId(adapter)
+	adapter = adapter or current
+	if not adapter then return nil end
+	return activeTabId[AdapterKey(adapter)]
 end
 
 function R.Init(parentPane)

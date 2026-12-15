@@ -39,9 +39,14 @@ function Events.Register(owner, event, handler)
 		return
 	end
 	if not list then
+		-- Register with the engine first so a bad event name cannot leave an
+		-- orphan handlers[event] that forever skips RegisterEvent.
+		local ok, err = pcall(frame.RegisterEvent, frame, event)
+		if not ok then
+			error(err or ("MLO RegisterEvent failed: " .. tostring(event)), 3)
+		end
 		list = {}
 		handlers[event] = list
-		frame:RegisterEvent(event)
 	end
 	list[owner] = handler
 end

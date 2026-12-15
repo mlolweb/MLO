@@ -193,6 +193,48 @@ local function CloseButton(parent)
 	return b
 end
 
+-- Same as double-clicking the title bar: collapse to / expand from window-compact.
+local function ToggleWindowCompact()
+	if compact == "drag" then
+		-- Drag mode: match single-click on the title bar (exit drag).
+		if type(compactOnToggle) == "function" then
+			PlaySound("igMainMenuOptionCheckBoxOn")
+			U.SafeCall(compactOnToggle)
+		end
+		return
+	end
+	PlaySound("igMainMenuOptionCheckBoxOn")
+	if compact == "window" then
+		Win.SetCompactHeader(false)
+	else
+		Win.SetCompactHeader(true, { mode = "window" })
+	end
+end
+
+local function MinimizeButton(parent)
+	local b = CreateFrame("Button", nil, parent)
+	b:SetWidth(26); b:SetHeight(26)
+	b.bg = T.Tex(b, "BACKGROUND", { 1, 1, 1, 0 }); b.bg:SetAllPoints()
+	b.text = T.Text(b, 16, C.dim)
+	b.text:SetPoint("CENTER", 0, 2)
+	b.text:SetText("_")
+	b:SetScript("OnEnter", function(self)
+		self.bg:SetVertexColor(1, 1, 1, 0.12)
+		self.text:SetTextColor(1, 1, 1)
+		T.Tooltip(self, "Minimize", "Collapse or expand the window (same as double-clicking the title bar).")
+	end)
+	b:SetScript("OnLeave", function(self)
+		self.bg:SetVertexColor(1, 1, 1, 0)
+		self.text:SetTextColor(unpack(C.dim))
+		T.HideTooltip()
+	end)
+	b:SetScript("OnClick", function()
+		suppressHeaderClick = true
+		ToggleWindowCompact()
+	end)
+	return b
+end
+
 function Win.Build()
 	if frame then return frame end
 	frame = CreateFrame("Frame", "MLOMainFrame", UIParent)
@@ -272,12 +314,7 @@ function Win.Build()
 			return
 		end
 		if not isDbl then return end
-		PlaySound("igMainMenuOptionCheckBoxOn")
-		if compact == "window" then
-			Win.SetCompactHeader(false)
-		else
-			Win.SetCompactHeader(true, { mode = "window" })
-		end
+		ToggleWindowCompact()
 	end)
 	header.title = T.Text(header, 16)
 	header.title:SetPoint("LEFT", 14, 0)
@@ -287,6 +324,8 @@ function Win.Build()
 	header.version:SetText("v" .. MLO.version .. "  -  by Sorcher @ Icecrown")
 	header.close = CloseButton(header)
 	header.close:SetPoint("RIGHT", -6, 0)
+	header.minimize = MinimizeButton(header)
+	header.minimize:SetPoint("RIGHT", header.close, "LEFT", 0, 0)
 
 	compactBtn = CreateFrame("Button", nil, header)
 	compactBtn:SetWidth(168); compactBtn:SetHeight(24)
@@ -379,7 +418,8 @@ function Win.Build()
 		PlaySound("igCharacterInfoClose")
 		W.ClosePopup()
 		T.HideTooltip()
-		if compact then
+		-- Combat auto-hide must not cancel drag-compact; restore after regen.
+		if compact and not combatHidden then
 			local dismiss = compactDismiss
 			Win.SetCompactHeader(false)
 			if type(dismiss) == "function" then U.SafeCall(dismiss) end

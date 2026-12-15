@@ -27,7 +27,8 @@ local UIParent = _G.UIParent
 local DB
 local frames = {}
 local itemsCache = {}
-local pendingItemInfo = {} -- itemID -> true while waiting for GET_ITEM_INFO_RECEIVED
+local pendingItemInfo = {} -- itemID -> true while waiting for item info
+local MarkPending -- forward: defined with infoWatcher below
 local PRECISION = { [0] = "%d", [1] = "%.1f" }
 local TEXT_OVERLAY_LEVEL = 30
 local enabled = false
@@ -60,8 +61,8 @@ local function NewItem(itemID)
 	if not itemID then return end
 	local _, _, quality, ilvl, _, _, _, _, _, texture = GetItemInfo(itemID)
 	if not quality then
-		-- Client has not cached the item yet; retry on GET_ITEM_INFO_RECEIVED.
-		pendingItemInfo[itemID] = true
+		-- Client has not cached the item yet; poll / GET_ITEM_INFO_RECEIVED.
+		MarkPending(itemID)
 		return
 	end
 	pendingItemInfo[itemID] = nil
@@ -200,7 +201,7 @@ end
 -- Frame methods
 ---------------------------------------------------------------------------
 local function ToggleVisibility(self)
-	if self.secureBtn and InCombatLockdown() then return end
+	-- Parent Show/Hide is safe in combat; only secure-child CreateFrame/attrs need lockdown.
 	local cfg = SlotCfg(self.slotID)
 	local d = IconsDb()
 	if not cfg or not d then self:Hide(); return end
@@ -208,7 +209,7 @@ local function ToggleVisibility(self)
 		if self.item and cfg.show then self:Show() else self:Hide() end
 		return
 	end
-	if not self.item then return end
+	if not self.item then self:Hide(); return end
 	if (not cfg.show)
 		or (d.combatOnly and not PlayerInCombat())
 		or (d.hideReady and not self.cooldownEnd) then
@@ -362,21 +363,30 @@ local function RestoreCachedCD(self)
 	return false
 end
 
+-- Equip / re-equip ICD (TrinketCDs ItemChanged).
+-- Ctrl+Left "re-equip to force CD" relies on this: with Force 30 off, always
+-- restart the full ICD even if a timer was already running; with Force 30 on,
+-- keep remaining only when it is still above 30s, otherwise start a fresh 30s.
 local function ItemChanged(self)
-	if not self.item then return end
+	if not self.item or self.noSwapCd or self.isUsable or not self.item.proc_in_DB then return end
 	local now = GetTime()
-	-- Keep remaining ICD / use-CD from cache when this item is re-equipped
-	if RestoreCachedCD(self) then return end
-	local cd = ICD.GetEquipSwapCD and ICD.GetEquipSwapCD(self.slotID, self.item.ID)
-	if not cd then return end
-	local d = IconsDb()
-	local dur = cd
-	if d and d.force30 then
-		dur = 30
+	local fullCd = self.item.CD
+	if not fullCd or fullCd <= 0 then
+		fullCd = ICD.GetEquipSwapCD and ICD.GetEquipSwapCD(self.slotID, self.item.ID)
 	end
-	self.item.cd_start = now
-	self.item.cd_end = now + dur
-	ApplyItemCD(self, dur)
+	if not fullCd or fullCd <= 0 then return end
+	local d = IconsDb()
+	if not (d and d.force30) then
+		self.item.cd_start = now
+		self.item.cd_end = now + fullCd
+		ApplyItemCD(self, fullCd)
+	elseif self.item.cd_end and (self.item.cd_end - now) > 30 then
+		ApplyItemCD(self, self.item.cd_end - (self.item.cd_start or (self.item.cd_end - 30)))
+	else
+		self.item.cd_start = now
+		self.item.cd_end = now + 30
+		ApplyItemCD(self, 30)
+	end
 end
 
 local function ItemUpdate(self)
@@ -432,16 +442,21 @@ local function RedrawFrame(self)
 	SetFont(self.stacksText, iconSize, cfg.stacksSize or 50, font)
 	SetFont(self.ilvlText, iconSize, cfg.ilvlSize or 25, font)
 	SetFont(self.cdText, iconSize, cfg.cdSize or 40, font)
-	if InCombatLockdown() then return end
-	self:SetWidth(iconSize); self:SetHeight(iconSize)
-	self:ClearAllPoints()
-	self:SetPoint("CENTER", UIParent, "CENTER", cfg.x or 0, cfg.y or 0)
-	if self.textOverlay then
-		self.textOverlay:SetFrameLevel(self:GetFrameLevel() + TEXT_OVERLAY_LEVEL)
+	if not InCombatLockdown() then
+		self:SetWidth(iconSize); self:SetHeight(iconSize)
+		self:ClearAllPoints()
+		self:SetPoint("CENTER", UIParent, "CENTER", cfg.x or 0, cfg.y or 0)
+		if self.textOverlay then
+			self.textOverlay:SetFrameLevel(self:GetFrameLevel() + TEXT_OVERLAY_LEVEL)
+		end
+		ICD.Glow.OnResize(self)
+		ToggleSecureButton(self)
 	end
-	ICD.Glow.OnResize(self)
-	ToggleSecureButton(self)
 	ToggleVisibility(self)
+end
+
+local function SafeRegisterEvent(frame, event)
+	return pcall(frame.RegisterEvent, frame, event)
 end
 
 local function RegisterFrameEvents(self)
@@ -449,7 +464,10 @@ local function RegisterFrameEvents(self)
 	self:RegisterEvent("ITEM_UNLOCKED")
 	self:RegisterEvent("MODIFIER_STATE_CHANGED")
 	self:RegisterEvent("PLAYER_ENTERING_WORLD")
-	self:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
+	-- PLAYER_EQUIPMENT_CHANGED is post-WotLK (some private servers add it).
+	if not SafeRegisterEvent(self, "PLAYER_EQUIPMENT_CHANGED") then
+		SafeRegisterEvent(self, "UNIT_INVENTORY_CHANGED")
+	end
 	self:RegisterEvent("PLAYER_REGEN_DISABLED")
 	self:RegisterEvent("PLAYER_REGEN_ENABLED")
 	self:RegisterEvent("UNIT_AURA")
@@ -482,8 +500,9 @@ local function OnEvent(self, event, arg1, arg2)
 		if self.swapBackItemId then
 			EquipItemByName(self.swapBackItemId, self.slotID)
 		end
-	elseif event == "PLAYER_EQUIPMENT_CHANGED" then
-		if DB.ITEM_GROUP[arg1] ~= self.itemGroup then return end
+	elseif event == "PLAYER_EQUIPMENT_CHANGED" or event == "UNIT_INVENTORY_CHANGED" then
+		if event == "UNIT_INVENTORY_CHANGED" and arg1 ~= "player" then return end
+		if event == "PLAYER_EQUIPMENT_CHANGED" and DB.ITEM_GROUP[arg1] ~= self.itemGroup then return end
 		if self.swapBackItemId == GetInventoryItemID("player", self.slotID) then
 			self.swapBackItemId = nil
 		end
@@ -565,13 +584,17 @@ local function CreateItemFrame(slotID)
 end
 
 ---------------------------------------------------------------------------
--- GET_ITEM_INFO_RECEIVED: finish icons that failed while the item was uncached
+-- Finish icons that failed while the item was uncached.
+-- Prefer GET_ITEM_INFO_RECEIVED when present; otherwise poll briefly.
 ---------------------------------------------------------------------------
 local infoWatcher = CreateFrame("Frame")
-infoWatcher:RegisterEvent("GET_ITEM_INFO_RECEIVED")
-infoWatcher:SetScript("OnEvent", function(_, _, itemID)
+infoWatcher:Hide()
+local pendingPoll = 0
+
+local function FinishPendingItem(itemID)
 	itemID = tonumber(itemID)
 	if not itemID or not pendingItemInfo[itemID] then return end
+	if not GetItemInfo(itemID) then return end
 	pendingItemInfo[itemID] = nil
 	if not enabled then return end
 	for _, frame in pairs(frames) do
@@ -580,7 +603,38 @@ infoWatcher:SetScript("OnEvent", function(_, _, itemID)
 			RedrawFrame(frame)
 		end
 	end
+end
+
+local function EnsurePendingPoll()
+	if infoWatcher:IsShown() then return end
+	pendingPoll = 0
+	infoWatcher:Show()
+end
+
+infoWatcher:SetScript("OnUpdate", function(self, elapsed)
+	if not next(pendingItemInfo) then
+		self:Hide()
+		return
+	end
+	pendingPoll = pendingPoll + elapsed
+	if pendingPoll < 0.2 then return end
+	pendingPoll = 0
+	local pending = {}
+	for id in pairs(pendingItemInfo) do pending[#pending + 1] = id end
+	for i = 1, #pending do FinishPendingItem(pending[i]) end
+	if not next(pendingItemInfo) then self:Hide() end
 end)
+
+if pcall(infoWatcher.RegisterEvent, infoWatcher, "GET_ITEM_INFO_RECEIVED") then
+	infoWatcher:SetScript("OnEvent", function(_, _, itemID)
+		FinishPendingItem(itemID)
+	end)
+end
+
+MarkPending = function(itemID)
+	pendingItemInfo[itemID] = true
+	EnsurePendingPoll()
+end
 
 ---------------------------------------------------------------------------
 -- Module API
