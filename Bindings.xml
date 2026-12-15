@@ -1,0 +1,5 @@
+<Bindings>
+	<Binding name="MLO_TOGGLE" header="MLO">
+		if MLO then MLO:ToggleWindow() end
+	</Binding>
+</Bindings>

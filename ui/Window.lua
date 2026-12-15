@@ -1,0 +1,589 @@
+-- MLO - ui/Window.lua: main window (lazy), sidebar and content pane
+-- Created by Sorcher @ Icecrown
+local ADDON, ns = ...
+local MLO, U, T, W = ns.MLO, ns.Util, ns.Theme, ns.Widgets
+
+local Win = {}
+ns.Window = Win
+
+local C = T.colors
+local type, ipairs, pairs, sort, tinsert, unpack = type, ipairs, pairs, table.sort, table.insert, unpack
+
+local WIDTH, HEIGHT, HEADER_H, SIDEBAR_W, ROW_H = 780, 520, 40, 200, 26
+local COMPACT_H = HEADER_H + 4
+local frame, header, side, content, hline, sline, sidebarPane, contentPane, banner
+local compactBtn
+local rows, catLabels = {}, {}
+local selected = "__general"
+local dirty = false
+local compact = false -- false | "drag" | "window"
+local compactOnToggle -- function called when compact header / button is clicked (drag mode)
+local compactDismiss -- function called when the compact window is closed (Esc / x) while compact
+local combatHidden = false -- true if we auto-hid for combat and should restore out of combat
+local headerDragged = false
+local suppressHeaderClick = false
+local lastHeaderClick = 0
+local DBL_CLICK = 0.35
+
+local function Adapter(id)
+	if id == "__general" then return ns.Pages.General end
+	if id == "__profiles" then return ns.Pages.Profiles end
+	return ns.Plugins.Find(id)
+end
+
+---------------------------------------------------------------------------
+-- sidebar
+---------------------------------------------------------------------------
+local function CreateRow(parent)
+	local r = CreateFrame("Button", nil, parent)
+	r:SetHeight(ROW_H)
+	r.bg = T.Tex(r, "BACKGROUND", { 1, 1, 1, 0 }); r.bg:SetAllPoints()
+	r.bar = T.Tex(r, "ARTWORK"); r.bar:SetWidth(3)
+	r.bar:SetPoint("TOPLEFT"); r.bar:SetPoint("BOTTOMLEFT")
+	T.OnAccent(r, function(self, cr, cg, cb) self.bar:SetVertexColor(cr, cg, cb, 1) end)
+	r.icon = r:CreateTexture(nil, "ARTWORK")
+	r.icon:SetWidth(16); r.icon:SetHeight(16)
+	r.icon:SetPoint("LEFT", 10, 0)
+	r.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+	r.text = T.Text(r, 12)
+	r.text:SetWordWrap(false)
+	r.text:SetPoint("LEFT", r.icon, "RIGHT", 8, 0)
+	r.switch = W.CreateSwitch(r)
+	r.switch:SetWidth(26); r.switch:SetHeight(14)
+	r.switch.knob:SetWidth(10); r.switch.knob:SetHeight(10)
+	r.switch:SetPoint("RIGHT", -6, 0)
+	r.switch.onToggle = function(self, v)
+		local P = ns.Plugins.Find(r.id)
+		if P then if v then P:Enable() else P:Disable() end end
+	end
+	r.switch:SetScript("OnEnter", function(self) T.Tooltip(self, "Enable / disable", "No reload needed.") end)
+	r.switch:SetScript("OnLeave", T.HideTooltip)
+	r:SetScript("OnEnter", function(self)
+		if self.id ~= selected then self.bg:SetVertexColor(1, 1, 1, 0.05) end
+		if self.tip and self.tip ~= "" then T.Tooltip(self, self.text:GetText(), self.tip) end
+	end)
+	r:SetScript("OnLeave", function(self)
+		if self.id ~= selected then self.bg:SetVertexColor(1, 1, 1, 0) end
+		T.HideTooltip()
+	end)
+	r:SetScript("OnClick", function(self)
+		PlaySound("igMainMenuOptionCheckBoxOn")
+		Win.Select(self.id)
+	end)
+	return r
+end
+
+local function StyleRow(r)
+	local isSel = r.id == selected
+	if isSel then r.bar:Show() else r.bar:Hide() end
+	r.bg:SetVertexColor(1, 1, 1, isSel and 0.08 or 0)
+	local P = r.isPlugin and ns.Plugins.Find(r.id)
+	if P then
+		local on = P:IsEnabled()
+		r.switch:SetChecked(on)
+		r.text:SetTextColor(unpack(on and C.text or C.dim))
+	else
+		r.text:SetTextColor(unpack(C.text))
+	end
+	if isSel then r.text:SetTextColor(1, 1, 1) end
+end
+
+function Win.RefreshSidebar()
+	if not frame then return end
+	local child = sidebarPane.child
+	local width = SIDEBAR_W - 14
+	local y, ri, ci = 8, 0, 0
+	local function cat(name)
+		ci = ci + 1
+		local l = catLabels[ci]
+		if not l then l = T.Text(child, 10, C.dim); l:SetWordWrap(false); catLabels[ci] = l end
+		l:SetText(name:upper())
+		l:SetWidth(width - 20)
+		l:ClearAllPoints()
+		l:SetPoint("TOPLEFT", child, "TOPLEFT", 10, -(y + 6))
+		l:Show()
+		y = y + 22
+	end
+	local function row(id, name, icon, isPlugin, tip)
+		ri = ri + 1
+		local r = rows[ri]
+		if not r then r = CreateRow(child); rows[ri] = r end
+		r.id, r.isPlugin, r.tip = id, isPlugin, tip
+		r:SetWidth(width)
+		r:ClearAllPoints()
+		r:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
+		r.icon:SetTexture(icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+		r.text:SetText(name)
+		r.text:SetWidth(width - (isPlugin and 74 or 40))
+		if isPlugin then r.switch:Show() else r.switch:Hide() end
+		StyleRow(r)
+		r:Show()
+		y = y + ROW_H + 2
+	end
+	cat("MLO")
+	row("__general", "General", "Interface\\Icons\\INV_Misc_Gear_01", false)
+	row("__profiles", "Profiles", "Interface\\Icons\\INV_Misc_Book_09", false)
+	-- plugins grouped by category
+	local cats, byCat = {}, {}
+	for _, P in ipairs(ns.Plugins.order) do
+		local c = P.category
+		if not byCat[c] then byCat[c] = {}; cats[#cats + 1] = c end
+		tinsert(byCat[c], P)
+	end
+	sort(cats, function(a, b) return a:lower() < b:lower() end)
+	for _, c in ipairs(cats) do
+		y = y + 4
+		cat(c)
+		local list = byCat[c]
+		sort(list, function(a, b) return a.name:lower() < b.name:lower() end)
+		for _, P in ipairs(list) do row(P.id, P.name, P.icon, true, P.desc) end
+	end
+	for i = ri + 1, #rows do rows[i]:Hide() end
+	for i = ci + 1, #catLabels do catLabels[i]:Hide() end
+	sidebarPane:SetContentHeight(y + 8)
+end
+
+local function StyleAllRows()
+	for _, r in ipairs(rows) do if r:IsShown() then StyleRow(r) end end
+end
+
+---------------------------------------------------------------------------
+-- window
+---------------------------------------------------------------------------
+local function SavePosition()
+	local point, _, relPoint, x, y = frame:GetPoint(1)
+	local w = ns.db.global.window
+	w.point, w.relPoint, w.x, w.y = point, relPoint, x, y
+end
+
+local function RestorePosition()
+	frame:ClearAllPoints()
+	local w = ns.db and ns.db.global.window
+	if w and w.point then
+		frame:SetPoint(w.point, UIParent, w.relPoint or w.point, w.x or 0, w.y or 0)
+	else
+		frame:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
+	end
+end
+
+function Win.ResetPosition()
+	local w = ns.db.global.window
+	w.point, w.relPoint, w.x, w.y = nil, nil, nil, nil
+	if frame then RestorePosition() end
+end
+
+function Win.ApplyScale()
+	if frame and ns.db then
+		local s = tonumber(ns.db.profile.general.scale) or 1
+		if s < 0.5 then s = 0.5 elseif s > 2 then s = 2 end
+		frame:SetScale(s)
+	end
+end
+
+local function CloseButton(parent)
+	local b = CreateFrame("Button", nil, parent)
+	b:SetWidth(26); b:SetHeight(26)
+	b.bg = T.Tex(b, "BACKGROUND", { 1, 1, 1, 0 }); b.bg:SetAllPoints()
+	b.text = T.Text(b, 16, C.dim)
+	b.text:SetPoint("CENTER", 0, 1)
+	b.text:SetText("x")
+	b:SetScript("OnEnter", function(self) self.bg:SetVertexColor(0.9, 0.25, 0.25, 0.8); self.text:SetTextColor(1, 1, 1) end)
+	b:SetScript("OnLeave", function(self) self.bg:SetVertexColor(1, 1, 1, 0); self.text:SetTextColor(unpack(C.dim)) end)
+	b:SetScript("OnClick", function() Win.Close() end)
+	return b
+end
+
+function Win.Build()
+	if frame then return frame end
+	frame = CreateFrame("Frame", "MLOMainFrame", UIParent)
+	frame:Hide()
+	frame:SetWidth(WIDTH); frame:SetHeight(HEIGHT)
+	frame:SetFrameStrata("HIGH")
+	frame:SetToplevel(true)
+	frame:SetClampedToScreen(true)
+	frame:SetMovable(true)
+	frame:EnableMouse(true)
+	T.Backdrop(frame, C.bg, C.border)
+
+	-- Auto-hide while in combat; restore when combat ends (unless closed manually).
+	frame:RegisterEvent("PLAYER_REGEN_DISABLED")
+	frame:RegisterEvent("PLAYER_REGEN_ENABLED")
+	frame:SetScript("OnEvent", function(_, event)
+		if event == "PLAYER_REGEN_DISABLED" then
+			if frame:IsShown() then
+				combatHidden = true
+				frame:Hide()
+			end
+		elseif event == "PLAYER_REGEN_ENABLED" then
+			if combatHidden then
+				combatHidden = false
+				frame:Show()
+				if dirty then Win.RefreshAll() end
+			end
+		end
+	end)
+
+	local top = T.Tex(frame, "OVERLAY")
+	top:SetHeight(2)
+	top:SetPoint("TOPLEFT", 1, -1); top:SetPoint("TOPRIGHT", -1, -1)
+	T.OnAccent(top, function(self, r, g, b) self:SetVertexColor(r, g, b, 1) end)
+
+	-- header (drag handle; in compact mode, click also fires compactOnToggle)
+	header = CreateFrame("Frame", nil, frame)
+	header:SetPoint("TOPLEFT", 1, -3); header:SetPoint("TOPRIGHT", -1, -3)
+	header:SetHeight(HEADER_H - 3)
+	header.bg = T.Tex(header, "BACKGROUND", C.header); header.bg:SetAllPoints()
+	header:EnableMouse(true)
+	header:RegisterForDrag("LeftButton")
+	header:SetScript("OnDragStart", function()
+		headerDragged = false
+		frame:StartMoving()
+	end)
+	header:SetScript("OnDragStop", function()
+		frame:StopMovingOrSizing()
+		frame:SetUserPlaced(false)
+		headerDragged = true
+		SavePosition()
+	end)
+	header:SetScript("OnMouseUp", function(self, button)
+		if button ~= "LeftButton" then return end
+		if headerDragged then
+			headerDragged = false
+			lastHeaderClick = 0
+			return
+		end
+		if suppressHeaderClick then
+			suppressHeaderClick = false
+			lastHeaderClick = 0
+			return
+		end
+		local now = GetTime()
+		local isDbl = (now - lastHeaderClick) <= DBL_CLICK
+		lastHeaderClick = isDbl and 0 or now
+		if compact == "drag" then
+			-- single click exits drag compact (button or title bar)
+			if type(compactOnToggle) == "function" then
+				PlaySound("igMainMenuOptionCheckBoxOn")
+				U.SafeCall(compactOnToggle)
+			end
+			return
+		end
+		if not isDbl then return end
+		PlaySound("igMainMenuOptionCheckBoxOn")
+		if compact == "window" then
+			Win.SetCompactHeader(false)
+		else
+			Win.SetCompactHeader(true, { mode = "window" })
+		end
+	end)
+	header.title = T.Text(header, 16)
+	header.title:SetPoint("LEFT", 14, 0)
+	T.OnAccent(header.title, function(self) self:SetText("|cff" .. ns.accentHex .. "MLO|r") end)
+	header.version = T.Text(header, 11, C.dim)
+	header.version:SetPoint("BOTTOMLEFT", header.title, "BOTTOMRIGHT", 8, 1)
+	header.version:SetText("v" .. MLO.version .. "  -  by Sorcher @ Icecrown")
+	header.close = CloseButton(header)
+	header.close:SetPoint("RIGHT", -6, 0)
+
+	compactBtn = CreateFrame("Button", nil, header)
+	compactBtn:SetWidth(168); compactBtn:SetHeight(24)
+	compactBtn:SetPoint("CENTER", header, "CENTER", 0, 0)
+	T.Backdrop(compactBtn, C.widget, C.border)
+	compactBtn.text = T.Text(compactBtn, 12)
+	compactBtn.text:SetPoint("CENTER", 0, 0)
+	compactBtn.text:SetText("Toggle drag mode")
+	T.OnAccent(compactBtn, function(self, r, g, b) self:SetBackdropBorderColor(r, g, b, 1) end)
+	compactBtn:SetScript("OnEnter", function(self)
+		self:SetBackdropColor(unpack(C.widgetHover))
+		T.Tooltip(self, "Drag mode", "Click to lock icon positions and restore the window. You can also click the title bar.")
+	end)
+	compactBtn:SetScript("OnLeave", function(self)
+		self:SetBackdropColor(unpack(C.widget))
+		T.HideTooltip()
+	end)
+	compactBtn:SetScript("OnClick", function()
+		suppressHeaderClick = true
+		PlaySound("igMainMenuOptionCheckBoxOn")
+		if type(compactOnToggle) == "function" then U.SafeCall(compactOnToggle) end
+	end)
+	compactBtn:Hide()
+
+	hline = T.Tex(frame, "ARTWORK", C.border)
+	hline:SetHeight(1)
+	hline:SetPoint("TOPLEFT", header, "BOTTOMLEFT"); hline:SetPoint("TOPRIGHT", header, "BOTTOMRIGHT")
+
+	-- sidebar
+	side = CreateFrame("Frame", nil, frame)
+	side:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -1)
+	side:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 1, 1)
+	side:SetWidth(SIDEBAR_W)
+	side.bg = T.Tex(side, "BACKGROUND", C.sidebar); side.bg:SetAllPoints()
+	sline = T.Tex(frame, "ARTWORK", C.border)
+	sline:SetWidth(1)
+	sline:SetPoint("TOPLEFT", side, "TOPRIGHT"); sline:SetPoint("BOTTOMLEFT", side, "BOTTOMRIGHT")
+	sidebarPane = W.CreateScrollPane(side)
+	sidebarPane.scroll:SetPoint("TOPLEFT", 4, -2)
+	sidebarPane.scroll:SetPoint("BOTTOMRIGHT", -10, 4)
+
+	-- content
+	content = CreateFrame("Frame", nil, frame)
+	content:SetPoint("TOPLEFT", side, "TOPRIGHT", 1, 0)
+	content:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 1)
+	content.bg = T.Tex(content, "BACKGROUND", C.panel); content.bg:SetAllPoints()
+	contentPane = W.CreateScrollPane(content)
+	contentPane.scroll:SetPoint("TOPLEFT", 0, -2)
+	contentPane.scroll:SetPoint("BOTTOMRIGHT", -12, 2)
+
+	-- bottom banner: settings reload, or conflict (disable other addon + reload)
+	banner = CreateFrame("Frame", nil, content)
+	banner:SetHeight(36)
+	banner:SetPoint("BOTTOMLEFT", 0, 0); banner:SetPoint("BOTTOMRIGHT", 0, 0)
+	banner:SetFrameLevel(content:GetFrameLevel() + 20)
+	T.Backdrop(banner, { 0.25, 0.08, 0.08, 0.95 }, C.border)
+	banner:EnableMouse(true)
+	banner.mode = nil
+	banner.conflictAddons = nil
+	banner.text = T.Text(banner, 12)
+	banner.text:SetPoint("LEFT", 12, 0)
+	banner.text:SetPoint("RIGHT", -108, 0)
+	banner.text:SetWordWrap(true)
+	banner.text:SetJustifyH("LEFT")
+	banner.text:SetText("Some changes need a UI reload to take effect.")
+	local rb = CreateFrame("Button", nil, banner)
+	banner.button = rb
+	rb:SetWidth(90); rb:SetHeight(22)
+	rb:SetPoint("RIGHT", -8, 0)
+	T.Backdrop(rb, C.widget, C.border)
+	rb.text = T.Text(rb, 12); rb.text:SetPoint("CENTER"); rb.text:SetText("Reload UI")
+	rb:SetScript("OnEnter", function(self) self:SetBackdropColor(unpack(C.widgetHover)) end)
+	rb:SetScript("OnLeave", function(self) self:SetBackdropColor(unpack(C.widget)) end)
+	rb:SetScript("OnClick", function()
+		if banner.mode == "conflict" and banner.conflictAddons then
+			MLO.DisableAddonsAndReload(banner.conflictAddons)
+		else
+			ReloadUI()
+		end
+	end)
+	banner:Hide()
+
+	ns.Renderer.Init(contentPane)
+
+	frame:SetScript("OnShow", function()
+		PlaySound("igCharacterInfoOpen")
+		if dirty then dirty = false; Win.RefreshAll() end
+	end)
+	frame:SetScript("OnHide", function()
+		PlaySound("igCharacterInfoClose")
+		W.ClosePopup()
+		T.HideTooltip()
+		if compact then
+			local dismiss = compactDismiss
+			Win.SetCompactHeader(false)
+			if type(dismiss) == "function" then U.SafeCall(dismiss) end
+		end
+	end)
+	tinsert(UISpecialFrames, "MLOMainFrame")
+
+	RestorePosition()
+	Win.ApplyScale()
+	return frame
+end
+
+local function FormatConflictText(names)
+	local bold = {}
+	for i, name in ipairs(names) do
+		bold[i] = "|cffffffff" .. tostring(name) .. "|r"
+	end
+	local joined
+	if #bold == 1 then
+		joined = bold[1]
+	elseif #bold == 2 then
+		joined = bold[1] .. " and " .. bold[2]
+	else
+		joined = table.concat(bold, ", ", 1, #bold - 1) .. ", and " .. bold[#bold]
+	end
+	return "This feature replaces " .. joined .. ", please click reload UI to disable it:"
+end
+
+local function UpdateBanner()
+	if not banner or compact then return end
+	local a = Adapter(selected)
+	local conflicts = a and a.isPlugin and a:IsEnabled() and MLO.GetPluginConflictAddons(a.id)
+	if conflicts and #conflicts > 0 then
+		banner.mode = "conflict"
+		banner.conflictAddons = conflicts
+		banner.text:SetText(FormatConflictText(conflicts))
+		banner:Show()
+		return
+	end
+	banner.conflictAddons = nil
+	if ns.needsReload then
+		banner.mode = "reload"
+		banner.text:SetText("Some changes need a UI reload to take effect.")
+		banner:Show()
+	else
+		banner.mode = nil
+		banner:Hide()
+	end
+end
+
+function Win.ShowReloadBanner()
+	ns.needsReload = true
+	UpdateBanner()
+end
+
+function Win.UpdateReloadBanner()
+	UpdateBanner()
+end
+
+function Win.UpdateConflictBanner()
+	UpdateBanner()
+end
+
+function Win.Select(id)
+	if not frame then return end
+	local a = Adapter(id)
+	if not a then id = "__general"; a = ns.Pages.General end
+	selected = id
+	if ns.db then ns.db.global.window.lastPage = id end
+	StyleAllRows()
+	ns.Renderer.Render(a)
+	UpdateBanner()
+end
+
+function Win.Open(id)
+	if not ns.db then return end
+	Win.Build()
+	if compact then Win.SetCompactHeader(false) end
+	local first = not frame:IsShown()
+	combatHidden = false
+	frame:Show()
+	Win.RefreshSidebar()
+	if id or first then
+		Win.Select(id or ns.db.global.window.lastPage or selected)
+	else
+		UpdateBanner()
+	end
+end
+
+function Win.Close()
+	combatHidden = false
+	if frame then frame:Hide() end
+end
+
+function Win.Toggle()
+	if frame and frame:IsShown() then Win.Close() else Win.Open() end
+end
+
+function Win.IsShown() return frame and frame:IsShown() or false end
+
+function Win.IsCompactHeader()
+	return compact and true or false
+end
+
+function Win.GetCompactMode()
+	return compact
+end
+
+-- Collapse to the top title bar. opts.mode = "drag" | "window" (default "drag").
+-- Drag mode: centered toggle button; single-click title/button calls opts.onToggle.
+-- Window mode: title stays; double-click title bar expands (no button).
+-- opts.onDismiss runs if Esc / x closes while compact.
+function Win.SetCompactHeader(on, opts)
+	Win.Build()
+	opts = opts or {}
+	local mode = opts.mode or "drag"
+	local want = on and mode or false
+	if on then
+		compactOnToggle = opts.onToggle
+		compactDismiss = opts.onDismiss
+	else
+		compactOnToggle = nil
+		compactDismiss = nil
+	end
+	if compact == want then
+		if want == "drag" and compactBtn then
+			if opts.label then compactBtn.text:SetText(opts.label) end
+			compactBtn:Show()
+		end
+		return
+	end
+	compact = want
+	if want then
+		side:Hide()
+		content:Hide()
+		sline:Hide()
+		hline:Hide()
+		if banner then banner:Hide() end
+		if want == "drag" then
+			header.title:Hide()
+			header.version:Hide()
+			if opts.label then compactBtn.text:SetText(opts.label) else compactBtn.text:SetText("Toggle drag mode") end
+			compactBtn:Show()
+		else
+			header.title:Show()
+			header.version:Show()
+			compactBtn:Hide()
+		end
+		frame:SetHeight(COMPACT_H)
+		frame:Show()
+	else
+		compactBtn:Hide()
+		header.title:Show()
+		header.version:Show()
+		side:Show()
+		content:Show()
+		sline:Show()
+		hline:Show()
+		frame:SetHeight(HEIGHT)
+		UpdateBanner()
+	end
+end
+
+function Win.RefreshAll()
+	if not frame then return end
+	if not frame:IsShown() then dirty = true return end
+	Win.RefreshSidebar()
+	if not Adapter(selected) then selected = "__general" end
+	ns.Renderer.Render(Adapter(selected), true)
+	UpdateBanner()
+end
+
+function Win.OnPluginsChanged()
+	if not frame then return end
+	if not frame:IsShown() then dirty = true return end
+	Win.RefreshSidebar()
+	UpdateBanner()
+end
+
+function Win.OnPluginStateChanged(P)
+	if not frame or not frame:IsShown() then return end
+	StyleAllRows()
+	local cur = ns.Renderer.Current()
+	if cur == P then ns.Renderer.RefreshStates() end
+	UpdateBanner()
+end
+
+-- keep the open page in sync with changes made elsewhere (slash, plugin code)
+local listener = {}
+function listener:OnSetting(event, id)
+	if not frame or not frame:IsShown() then return end
+	local cur = ns.Renderer.Current()
+	if cur and cur.id == id then ns.Renderer.RefreshStates() end
+end
+function listener:OnState(event, id)
+	local P = ns.Plugins.Find(id)
+	if P then Win.OnPluginStateChanged(P) end
+end
+function listener:OnProfile()
+	if ns.Renderer and ns.Renderer.ClearReloadPending then
+		ns.Renderer.ClearReloadPending()
+	else
+		ns.needsReload = false
+		UpdateBanner()
+	end
+end
+MLO.RegisterMessage(listener, "MLO_SettingChanged", "OnSetting")
+MLO.RegisterMessage(listener, "MLO_PluginEnabled", "OnState")
+MLO.RegisterMessage(listener, "MLO_PluginDisabled", "OnState")
+MLO.RegisterMessage(listener, "MLO_ProfileChanged", "OnProfile")

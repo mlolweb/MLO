@@ -1,0 +1,858 @@
+-- MLO - ui/Widgets.lua: pooled flat widgets (toggle, range, select, color, input, execute, header, description, custom)
+-- Created by Sorcher @ Icecrown
+local ADDON, ns = ...
+local MLO, U, T = ns.MLO, ns.Util, ns.Theme
+
+local W = {}
+ns.Widgets = W
+
+local C = T.colors
+local type, pairs, ipairs, tostring, tonumber, floor, max, min, format, sort =
+	type, pairs, ipairs, tostring, tonumber, math.floor, math.max, math.min, string.format, table.sort
+
+local ROW_LABEL = 12
+
+---------------------------------------------------------------------------
+-- value access (entry.get/set override, otherwise adapter:Get/Set(key))
+---------------------------------------------------------------------------
+local function GetValue(w)
+	local e, a = w.entry, w.adapter
+	if type(e.get) == "function" then return U.Eval(e.get, a, e) end
+	return a:Get(e.key)
+end
+local function SetValue(w, v)
+	local e, a = w.entry, w.adapter
+	local prev = GetValue(w)
+	local ok
+	if type(e.set) == "function" then ok = U.SafeCall(e.set, a, v, e)
+	else ok = U.SafeCall(a.Set, a, e.key, v) end
+	if ns.Renderer then ns.Renderer.OnValueSet(e, a, prev) end
+	return ok
+end
+W.GetValue, W.SetValue = GetValue, SetValue
+
+local function Label(e, a)
+	local l = U.Eval(e.label, a)
+	if l == nil then l = e.key end
+	return tostring(l or "")
+end
+
+local function Hover(self)
+	local e = self.entry
+	if not e then return end
+	T.Tooltip(self, Label(e, self.adapter), U.Eval(e.desc, self.adapter), e.requiresReload and "Requires a UI reload" or nil)
+end
+
+local function ApplyDisabled(w, disabled)
+	w.disabled = disabled and true or false
+	w:SetAlpha(disabled and 0.45 or 1)
+	if w.SetInteractive then w:SetInteractive(not disabled) end
+end
+
+---------------------------------------------------------------------------
+-- Switch (used by toggle rows, sidebar and page header)
+---------------------------------------------------------------------------
+function W.CreateSwitch(parent)
+	local b = CreateFrame("Button", nil, parent)
+	b:SetWidth(30); b:SetHeight(16)
+	T.Backdrop(b, C.widget, C.border)
+	b.fill = T.Tex(b, "ARTWORK")
+	b.fill:SetPoint("TOPLEFT", 1, -1); b.fill:SetPoint("BOTTOMRIGHT", -1, 1)
+	b.knob = T.Tex(b, "OVERLAY", { 0.92, 0.92, 0.95, 1 })
+	b.knob:SetWidth(12); b.knob:SetHeight(12)
+	T.OnAccent(b, function(self, r, g, bb) self.fill:SetVertexColor(r, g, bb, 0.85) end)
+	function b:SetChecked(v)
+		self.checked = v and true or false
+		self.knob:ClearAllPoints()
+		if self.checked then
+			self.knob:SetPoint("RIGHT", -2, 0); self.fill:Show()
+		else
+			self.knob:SetPoint("LEFT", 2, 0); self.fill:Hide()
+		end
+	end
+	b:SetScript("OnClick", function(self)
+		if self.disabled then return end
+		local v = not self.checked
+		self:SetChecked(v)
+		PlaySound(v and "igMainMenuOptionCheckBoxOn" or "igMainMenuOptionCheckBoxOff")
+		if self.onToggle then self.onToggle(self, v) end
+	end)
+	b:SetChecked(false)
+	return b
+end
+
+---------------------------------------------------------------------------
+-- shared dropdown popup
+---------------------------------------------------------------------------
+local popup
+local POP_ROWS, POP_ROW_H = 10, 20
+local function BuildPopup()
+	local catcher = CreateFrame("Button", nil, UIParent)
+	catcher:SetAllPoints(UIParent)
+	catcher:SetFrameStrata("FULLSCREEN_DIALOG")
+	catcher:Hide()
+	popup = CreateFrame("Frame", nil, catcher)
+	popup:SetFrameStrata("FULLSCREEN_DIALOG")
+	popup:SetFrameLevel(catcher:GetFrameLevel() + 5)
+	popup:SetClampedToScreen(true)
+	popup:EnableMouse(true)
+	popup:EnableMouseWheel(true)
+	T.Backdrop(popup, C.panel, C.border)
+	popup.catcher = catcher
+	popup.rows = {}
+	for i = 1, POP_ROWS do
+		local r = CreateFrame("Button", nil, popup)
+		r:SetHeight(POP_ROW_H)
+		r:SetPoint("TOPLEFT", 1, -1 - (i - 1) * POP_ROW_H)
+		r:SetPoint("TOPRIGHT", -1, -1 - (i - 1) * POP_ROW_H)
+		r.hl = T.Tex(r, "BACKGROUND", { 1, 1, 1, 0.07 }); r.hl:SetAllPoints(); r.hl:Hide()
+		r.mark = T.Tex(r, "ARTWORK"); r.mark:SetWidth(3); r.mark:SetPoint("TOPLEFT"); r.mark:SetPoint("BOTTOMLEFT")
+		T.OnAccent(r, function(self, cr, cg, cb) self.mark:SetVertexColor(cr, cg, cb, 1) end)
+		r.text = T.Text(r, 12); r.text:SetWordWrap(false); r.text:SetPoint("LEFT", 10, 0); r.text:SetPoint("RIGHT", -6, 0)
+		r:SetScript("OnEnter", function(self) self.hl:Show() end)
+		r:SetScript("OnLeave", function(self) self.hl:Hide() end)
+		r:SetScript("OnClick", function(self)
+			local cb, v = popup.onSelect, self.value
+			W.ClosePopup()
+			PlaySound("igMainMenuOptionCheckBoxOn")
+			if cb then cb(v) end
+		end)
+		popup.rows[i] = r
+	end
+	catcher:SetScript("OnClick", function() W.ClosePopup() end)
+	popup:SetScript("OnMouseWheel", function(self, delta)
+		local n = #self.items
+		local o = self.offset - delta
+		if o > n - POP_ROWS then o = n - POP_ROWS end
+		if o < 0 then o = 0 end
+		if o ~= self.offset then self.offset = o; W.UpdatePopup() end
+	end)
+end
+
+function W.UpdatePopup()
+	for i = 1, POP_ROWS do
+		local r = popup.rows[i]
+		local item = popup.items[i + popup.offset]
+		if item then
+			r.value = item[1]
+			r.text:SetText(item[2])
+			if item[1] == popup.current then r.mark:Show(); r.text:SetTextColor(1, 1, 1) else r.mark:Hide(); r.text:SetTextColor(unpack(C.text)) end
+			r:Show()
+		else
+			r.value = nil
+			r:Hide()
+		end
+	end
+end
+
+function W.OpenPopup(owner, items, current, onSelect)
+	if not popup then BuildPopup() end
+	if popup.catcher:IsShown() and popup.owner == owner then W.ClosePopup() return end
+	popup.owner, popup.items, popup.current, popup.onSelect = owner, items, current, onSelect
+	popup.offset = 0
+	for i, it in ipairs(items) do
+		if it[1] == current and i > POP_ROWS then popup.offset = min(i - 1, #items - POP_ROWS) end
+	end
+	local n = min(#items, POP_ROWS)
+	popup:SetScale(owner:GetEffectiveScale() / UIParent:GetEffectiveScale())
+	popup:SetWidth(owner:GetWidth())
+	popup:SetHeight(max(n, 1) * POP_ROW_H + 2)
+	popup:ClearAllPoints()
+	popup:SetPoint("TOPLEFT", owner, "BOTTOMLEFT", 0, -2)
+	W.UpdatePopup()
+	popup.catcher:Show()
+end
+
+function W.ClosePopup()
+	if popup then
+		popup.catcher:Hide()
+		popup.owner, popup.onSelect, popup.items = nil, nil, {}
+	end
+end
+
+---------------------------------------------------------------------------
+-- widget types
+---------------------------------------------------------------------------
+local Types = {}
+W.Types = Types
+
+local function BaseRow(parent, isButton)
+	local f = CreateFrame(isButton and "Button" or "Frame", nil, parent)
+	f:EnableMouse(true)
+	f:SetScript("OnEnter", Hover)
+	f:SetScript("OnLeave", T.HideTooltip)
+	return f
+end
+
+local function MakeLabel(f, size)
+	local l = T.Text(f, size or ROW_LABEL)
+	l:SetWordWrap(false)
+	return l
+end
+
+-- toggle -------------------------------------------------------------------
+Types.toggle = {
+	create = function(parent)
+		local f = BaseRow(parent, true)
+		f:SetHeight(24)
+		f.switch = W.CreateSwitch(f)
+		f.switch:SetPoint("LEFT", 0, 0)
+		f.switch:EnableMouse(false)
+		f.label = MakeLabel(f)
+		f.label:SetPoint("LEFT", f.switch, "RIGHT", 8, 0)
+		f.hl = T.Tex(f, "BACKGROUND", { 1, 1, 1, 0.04 }); f.hl:SetAllPoints(); f.hl:Hide()
+		f:SetScript("OnEnter", function(self) self.hl:Show(); Hover(self) end)
+		f:SetScript("OnLeave", function(self) self.hl:Hide(); T.HideTooltip() end)
+		f:SetScript("OnClick", function(self)
+			if self.disabled then return end
+			local v = not self.switch.checked
+			self.switch:SetChecked(v)
+			PlaySound(v and "igMainMenuOptionCheckBoxOn" or "igMainMenuOptionCheckBoxOff")
+			SetValue(self, v)
+		end)
+		return f
+	end,
+	setup = function(f, width)
+		f:SetWidth(width)
+		f.label:SetWidth(width - 40)
+		f.label:SetText(Label(f.entry, f.adapter))
+	end,
+	refresh = function(f) f.switch:SetChecked(GetValue(f)) end,
+}
+
+-- range --------------------------------------------------------------------
+local function Decimals(step)
+	if not step or step >= 1 then return 0 end
+	local s = format("%.6f", step):gsub("0+$", "")
+	local d = s:match("%.(%d*)$")
+	return d and #d or 0
+end
+
+local function RangeText(e, v)
+	if v == nil then return "" end
+	if e.isPercent then return format("%d%%", floor(v * 100 + 0.5)) end
+	return format("%." .. Decimals(e.step) .. "f", v)
+end
+
+local function RangeSnap(e, v)
+	local lo, hi, step = e.min or 0, e.max or 1, e.step
+	if step and step > 0 then v = lo + floor((v - lo) / step + 0.5) * step end
+	v = floor(v * 10000 + 0.5) / 10000
+	if v < lo then v = lo elseif v > hi then v = hi end
+	return v
+end
+W.RangeSnap = RangeSnap
+
+Types.range = {
+	create = function(parent)
+		local f = BaseRow(parent)
+		f:SetHeight(42)
+		f.label = MakeLabel(f)
+		f.label:SetPoint("TOPLEFT", 0, 0)
+		f.edit = CreateFrame("EditBox", nil, f)
+		f.edit:SetAutoFocus(false)
+		f.edit:SetFont(T.FONT, 11, "")
+		f.edit:SetJustifyH("RIGHT")
+		f.edit:SetWidth(56); f.edit:SetHeight(16)
+		f.edit:SetPoint("TOPRIGHT", 0, 1)
+		f.edit:SetTextColor(unpack(C.dim))
+		f.edit:SetScript("OnEscapePressed", function(self) self:ClearFocus(); Types.range.refresh(f) end)
+		f.edit:SetScript("OnEditFocusGained", function(self) self.hasFocus = true; self:HighlightText() end)
+		f.edit:SetScript("OnEditFocusLost", function(self) self.hasFocus = false; self:HighlightText(0, 0); if f.entry then Types.range.refresh(f) end end)
+		f.edit:SetScript("OnEnterPressed", function(self)
+			local e = f.entry
+			local n = tonumber((self:GetText():gsub("%%", "")))
+			if n then
+				if e.isPercent then n = n / 100 end
+				n = RangeSnap(e, n)
+				SetValue(f, n)
+			end
+			self:ClearFocus()
+			Types.range.refresh(f)
+		end)
+		local s = CreateFrame("Slider", nil, f)
+		f.slider = s
+		s:SetOrientation("HORIZONTAL")
+		s:SetHeight(14)
+		s:SetPoint("TOPLEFT", 0, -20)
+		s:SetPoint("TOPRIGHT", 0, -20)
+		s:EnableMouseWheel(false)
+		s.track = T.Tex(s, "BACKGROUND", C.widget)
+		s.track:SetHeight(4); s.track:SetPoint("LEFT"); s.track:SetPoint("RIGHT")
+		s.thumb = s:CreateTexture(nil, "OVERLAY")
+		s.thumb:SetTexture(T.WHITE)
+		s.thumb:SetWidth(8); s.thumb:SetHeight(14)
+		s.thumb:SetVertexColor(0.92, 0.92, 0.95, 1)
+		s:SetThumbTexture(s.thumb)
+		s.fill = T.Tex(s, "ARTWORK")
+		s.fill:SetHeight(4)
+		s.fill:SetPoint("LEFT", s.track, "LEFT")
+		s.fill:SetPoint("RIGHT", s.thumb, "CENTER")
+		T.OnAccent(s, function(self, r, g, b) self.fill:SetVertexColor(r, g, b, 1) end)
+		s:SetScript("OnEnter", function() Hover(f) end)
+		s:SetScript("OnLeave", T.HideTooltip)
+		s:SetScript("OnValueChanged", function(self, value)
+			if f.lock or not f.entry then return end
+			local e = f.entry
+			local v = RangeSnap(e, value)
+			f.edit:SetText(RangeText(e, v))
+			if e.live == false then f.pendingValue = v return end
+			if v ~= f.lastValue then
+				f.lastValue = v
+				SetValue(f, v)
+			end
+		end)
+		s:SetScript("OnMouseUp", function()
+			local v = f.pendingValue
+			if v ~= nil then
+				f.pendingValue = nil
+				if v ~= f.lastValue then f.lastValue = v; SetValue(f, v) end
+			end
+		end)
+		function f:SetInteractive(on)
+			self.slider:EnableMouse(on)
+			self.edit:EnableMouse(on)
+		end
+		return f
+	end,
+	setup = function(f, width)
+		local e = f.entry
+		f:SetWidth(width)
+		f.label:SetWidth(width - 64)
+		f.label:SetText(Label(e, f.adapter))
+		f.lock = true
+		f.slider:SetMinMaxValues(e.min or 0, e.max or 1)
+		f.slider:SetValueStep(e.step or 0.01)
+		f.lock = false
+	end,
+	refresh = function(f)
+		local e = f.entry
+		local v = tonumber(GetValue(f)) or e.min or 0
+		f.lastValue = v
+		f.pendingValue = nil
+		f.lock = true
+		f.slider:SetValue(v)
+		f.lock = false
+		if not f.edit.hasFocus then f.edit:SetText(RangeText(e, v)) end
+	end,
+}
+
+-- select -------------------------------------------------------------------
+local function SelectItems(e, a)
+	local values = U.Eval(e.values, a)
+	local items = {}
+	if type(values) ~= "table" then return items end
+	local sorting = U.Eval(e.sorting, a)
+	if type(sorting) == "table" then
+		for _, k in ipairs(sorting) do
+			if values[k] ~= nil then items[#items + 1] = { k, tostring(values[k]) } end
+		end
+	else
+		for k, v in pairs(values) do items[#items + 1] = { k, tostring(v) } end
+		sort(items, function(x, y) return x[2]:lower() < y[2]:lower() end)
+	end
+	return items
+end
+W.SelectItems = SelectItems
+
+local function CreateBox(parent, isButton)
+	local b = CreateFrame(isButton and "Button" or "EditBox", nil, parent)
+	b:SetHeight(22)
+	T.Backdrop(b, C.widget, C.border)
+	b:HookScript("OnEnter", function(self) if not self.disabled then self:SetBackdropColor(unpack(C.widgetHover)) end end)
+	b:HookScript("OnLeave", function(self) self:SetBackdropColor(unpack(C.widget)) end)
+	return b
+end
+
+Types.select = {
+	create = function(parent)
+		local f = BaseRow(parent)
+		f:SetHeight(42)
+		f.label = MakeLabel(f)
+		f.label:SetPoint("TOPLEFT", 0, 0)
+		local b = CreateBox(f, true)
+		f.button = b
+		b:SetPoint("TOPLEFT", 0, -18)
+		b.text = T.Text(b, 12)
+		b.text:SetPoint("LEFT", 8, 0)
+		b.text:SetPoint("RIGHT", -22, 0)
+		b.text:SetWordWrap(false)
+		b.arrow = b:CreateTexture(nil, "OVERLAY")
+		b.arrow:SetTexture("Interface\\Buttons\\Arrow-Down-Up")
+		b.arrow:SetWidth(12); b.arrow:SetHeight(12)
+		b.arrow:SetPoint("RIGHT", -6, -3)
+		T.OnAccent(b, function(self, r, g, bb) self.arrow:SetVertexColor(r, g, bb, 1) end)
+		b:SetScript("OnEnter", function() Hover(f) end)
+		b:SetScript("OnLeave", T.HideTooltip)
+		b:SetScript("OnClick", function(self)
+			if f.disabled then return end
+			PlaySound("igMainMenuOptionCheckBoxOn")
+			W.OpenPopup(self, SelectItems(f.entry, f.adapter), GetValue(f), function(v)
+				if f.entry then SetValue(f, v) end
+				if f.entry then Types.select.refresh(f) end
+			end)
+		end)
+		function f:SetInteractive(on) self.button:EnableMouse(on) end
+		return f
+	end,
+	setup = function(f, width)
+		f:SetWidth(width)
+		f.label:SetWidth(width)
+		f.label:SetText(Label(f.entry, f.adapter))
+		f.button:SetWidth(min(width, 260))
+	end,
+	refresh = function(f)
+		local cur = GetValue(f)
+		local values = U.Eval(f.entry.values, f.adapter)
+		local text = type(values) == "table" and values[cur]
+		if text == nil then text = (cur ~= nil and tostring(cur)) or (f.entry.placeholder or "Select...") end
+		f.button.text:SetText(text)
+	end,
+}
+
+-- color --------------------------------------------------------------------
+local function OpenColorPicker(f)
+	local e = f.entry
+	local cur = GetValue(f)
+	local r, g, b, a = U.ColorGet(cur)
+	local hasAlpha = e.hasAlpha and true or false
+	local function apply(nr, ng, nb, na)
+		if not f.entry or f.entry ~= e then return end
+		SetValue(f, U.ColorMake(cur, nr, ng, nb, hasAlpha and na or 1))
+		if f.entry then Types.color.refresh(f) end
+	end
+	local function picked()
+		local nr, ng, nb = ColorPickerFrame:GetColorRGB()
+		local na = hasAlpha and (1 - OpacitySliderFrame:GetValue()) or 1
+		apply(nr, ng, nb, na)
+	end
+	ColorPickerFrame:Hide()
+	ColorPickerFrame.func, ColorPickerFrame.opacityFunc, ColorPickerFrame.cancelFunc = nil, nil, nil
+	ColorPickerFrame.hasOpacity = hasAlpha
+	ColorPickerFrame.opacity = 1 - a
+	ColorPickerFrame.previousValues = { r, g, b, a }
+	ColorPickerFrame:SetColorRGB(r, g, b)
+	ColorPickerFrame.func = picked
+	ColorPickerFrame.opacityFunc = picked
+	ColorPickerFrame.cancelFunc = function(prev)
+		prev = type(prev) == "table" and prev or ColorPickerFrame.previousValues
+		if prev then apply(prev[1], prev[2], prev[3], prev[4]) end
+	end
+	ColorPickerFrame:Show()
+end
+
+Types.color = {
+	create = function(parent)
+		local f = BaseRow(parent, true)
+		f:SetHeight(24)
+		f.swatch = CreateFrame("Frame", nil, f)
+		f.swatch:SetWidth(30); f.swatch:SetHeight(16)
+		f.swatch:SetPoint("LEFT", 0, 0)
+		T.Backdrop(f.swatch, C.widget, C.border)
+		f.swatch.checker = f.swatch:CreateTexture(nil, "BACKGROUND")
+		f.swatch.checker:SetTexture("Tileset\\Generic\\Checkers")
+		f.swatch.checker:SetTexCoord(0, 0.25, 0, 0.25)
+		f.swatch.checker:SetPoint("TOPLEFT", 1, -1); f.swatch.checker:SetPoint("BOTTOMRIGHT", -1, 1)
+		f.swatch.color = T.Tex(f.swatch, "ARTWORK")
+		f.swatch.color:SetPoint("TOPLEFT", 1, -1); f.swatch.color:SetPoint("BOTTOMRIGHT", -1, 1)
+		f.label = MakeLabel(f)
+		f.label:SetPoint("LEFT", f.swatch, "RIGHT", 8, 0)
+		f.hl = T.Tex(f, "BACKGROUND", { 1, 1, 1, 0.04 }); f.hl:SetAllPoints(); f.hl:Hide()
+		f:SetScript("OnEnter", function(self) self.hl:Show(); Hover(self) end)
+		f:SetScript("OnLeave", function(self) self.hl:Hide(); T.HideTooltip() end)
+		f:SetScript("OnClick", function(self)
+			if self.disabled then return end
+			PlaySound("igMainMenuOptionCheckBoxOn")
+			OpenColorPicker(self)
+		end)
+		return f
+	end,
+	setup = function(f, width)
+		f:SetWidth(width)
+		f.label:SetWidth(width - 40)
+		f.label:SetText(Label(f.entry, f.adapter))
+	end,
+	refresh = function(f)
+		local r, g, b, a = U.ColorGet(GetValue(f))
+		f.swatch.color:SetVertexColor(r, g, b, f.entry.hasAlpha and a or 1)
+	end,
+}
+
+-- input --------------------------------------------------------------------
+Types.input = {
+	create = function(parent)
+		local f = BaseRow(parent)
+		f:SetHeight(42)
+		f.label = MakeLabel(f)
+		f.label:SetPoint("TOPLEFT", 0, 0)
+		local eb = CreateBox(f, false)
+		f.edit = eb
+		eb:SetAutoFocus(false)
+		eb:SetFont(T.FONT, 12, "")
+		eb:SetTextColor(unpack(C.text))
+		eb:SetTextInsets(7, 7, 0, 0)
+		eb:SetPoint("TOPLEFT", 0, -18)
+		eb.hint = T.Text(f, 10, C.dim)
+		eb.hint:SetPoint("LEFT", eb, "RIGHT", 8, 0)
+		eb.hint:SetText("Enter to save")
+		eb.hint:Hide()
+		eb:SetScript("OnEnter", function(self) self:SetBackdropColor(unpack(C.widgetHover)); Hover(f) end)
+		eb:SetScript("OnLeave", function(self) self:SetBackdropColor(unpack(C.widget)); T.HideTooltip() end)
+		eb:SetScript("OnEditFocusGained", function(self)
+			self.hasFocus = true
+			self:HighlightText()
+			T.OnAccent(self, function(s, r, g, b) s:SetBackdropBorderColor(r, g, b, 1) end)
+			self.hint:Show()
+		end)
+		eb:SetScript("OnEditFocusLost", function(self)
+			self.hasFocus = false
+			self:HighlightText(0, 0)
+			T.OnAccent(self, function(s) s:SetBackdropBorderColor(unpack(C.border)) end)
+			self.hint:Hide()
+			if f.entry then Types.input.refresh(f) end
+		end)
+		eb:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+		eb:SetScript("OnEnterPressed", function(self)
+			local text = self:GetText()
+			self:ClearFocus()
+			if f.entry then SetValue(f, text); if f.entry then Types.input.refresh(f) end end
+		end)
+		function f:SetInteractive(on)
+			self.edit:EnableMouse(on)
+			if not on then self.edit:ClearFocus() end
+		end
+		return f
+	end,
+	setup = function(f, width)
+		f:SetWidth(width)
+		f.label:SetWidth(width)
+		f.label:SetText(Label(f.entry, f.adapter))
+		f.edit:SetWidth(min(width - 80, 260))
+		f.edit:SetMaxLetters(f.entry.maxLetters or 0)
+	end,
+	refresh = function(f)
+		if f.edit.hasFocus then return end
+		local v = GetValue(f)
+		f.edit:SetText(v ~= nil and tostring(v) or "")
+		f.edit:SetCursorPosition(0)
+	end,
+}
+
+-- execute ------------------------------------------------------------------
+Types.execute = {
+	create = function(parent)
+		local f = BaseRow(parent)
+		f:SetHeight(26)
+		local b = CreateBox(f, true)
+		f.button = b
+		b:SetHeight(24)
+		b:SetPoint("TOPLEFT", 0, 0)
+		b.text = T.Text(b, 12)
+		b.text:SetPoint("CENTER", 0, 0)
+		b:SetScript("OnEnter", function(self)
+			if not f.disabled then
+				self:SetBackdropColor(unpack(C.widgetHover))
+				T.OnAccent(self, function(s, r, g, bb) s:SetBackdropBorderColor(r, g, bb, 1) end)
+			end
+			Hover(f)
+		end)
+		b:SetScript("OnLeave", function(self)
+			self:SetBackdropColor(unpack(C.widget))
+			T.OnAccent(self, function(s) s:SetBackdropBorderColor(unpack(C.border)) end)
+			T.HideTooltip()
+		end)
+		b:SetScript("OnMouseDown", function(self) if not f.disabled then self.text:SetPoint("CENTER", 1, -1) end end)
+		b:SetScript("OnMouseUp", function(self) self.text:SetPoint("CENTER", 0, 0) end)
+		b:SetScript("OnClick", function()
+			local e, a = f.entry, f.adapter
+			if f.disabled or not e or type(e.func) ~= "function" then return end
+			PlaySound("igMainMenuOptionCheckBoxOn")
+			local function run()
+				U.SafeCall(e.func, a, e)
+				if ns.Renderer then ns.Renderer.OnValueSet(e) end
+			end
+			local confirm = U.Eval(e.confirm, a)
+			if confirm then
+				ns.Confirm(type(confirm) == "string" and confirm or (Label(e, a) .. "?"), run)
+			else
+				run()
+			end
+		end)
+		function f:SetInteractive(on) self.button:EnableMouse(on) end
+		return f
+	end,
+	setup = function(f, width)
+		f:SetWidth(width)
+		f.button.text:SetText(Label(f.entry, f.adapter))
+		f.button:SetWidth(min(width, max(110, f.button.text:GetStringWidth() + 30)))
+	end,
+	refresh = function() end,
+}
+
+-- header -------------------------------------------------------------------
+Types.header = {
+	create = function(parent)
+		local f = CreateFrame("Frame", nil, parent)
+		f:SetHeight(22)
+		f.label = T.Text(f, 13, C.text)
+		f.label:SetWordWrap(false)
+		f.label:SetPoint("BOTTOMLEFT", 0, 6)
+		f.line = T.Tex(f, "ARTWORK")
+		f.line:SetHeight(1)
+		f.line:SetPoint("BOTTOMLEFT", 0, 0)
+		f.line:SetPoint("BOTTOMRIGHT", 0, 0)
+		T.OnAccent(f, function(self, r, g, b) self.line:SetVertexColor(r, g, b, 0.5) end)
+		return f
+	end,
+	setup = function(f, width)
+		f:SetWidth(width)
+		f.label:SetWidth(width)
+		f.label:SetText(Label(f.entry, f.adapter))
+	end,
+	refresh = function() end,
+	isStatic = true,
+}
+
+-- description (wrapping text: one TOPLEFT anchor, SetWidth, word wrap, no SetHeight) --
+local DESC_SIZE = { small = 11, medium = 12, large = 14 }
+Types.description = {
+	create = function(parent)
+		local f = CreateFrame("Frame", nil, parent)
+		f.text = T.Text(f, 12, C.dim)
+		f.text:SetPoint("TOPLEFT", 0, 0)
+		f.text:SetWordWrap(true)
+		f.text:SetJustifyH("LEFT")
+		f.text:SetJustifyV("TOP")
+		return f
+	end,
+	setup = function(f, width)
+		local e = f.entry
+		f:SetWidth(width)
+		f.text:SetFont(T.FONT, DESC_SIZE[e.fontSize] or 12, "")
+		f.text:SetWidth(width)
+		local s = U.Eval(e.label, f.adapter)
+		if s == nil then s = U.Eval(e.text, f.adapter) end
+		f.text:SetText(tostring(s or ""))
+		Types.description.measure(f)
+	end,
+	measure = function(f)
+		local h = f.text:GetHeight()
+		if not h or h < 1 then h = 14 end
+		f:SetHeight(h)
+		return h
+	end,
+	refresh = function() end,
+	isStatic = true,
+}
+
+-- custom (plugin-owned host frame in the scroll pane) --------------------------------
+Types.custom = {
+	create = function(parent)
+		local f = CreateFrame("Frame", nil, parent)
+		f:EnableMouse(false)
+		return f
+	end,
+	setup = function(f, width)
+		local e = f.entry
+		local h = tonumber(U.Eval(e.height, f.adapter)) or 200
+		if h < 1 then h = 1 end
+		f:SetWidth(width)
+		f:SetHeight(h)
+		if type(e.setup) == "function" then
+			U.SafeCall(e.setup, f, f.adapter, e)
+		end
+	end,
+	refresh = function(f)
+		local e = f.entry
+		if type(e.refresh) == "function" then
+			U.SafeCall(e.refresh, f, f.adapter, e)
+		end
+	end,
+	isStatic = true,
+}
+
+---------------------------------------------------------------------------
+-- Tab bar (in-page settings tabs)
+---------------------------------------------------------------------------
+function W.CreateTabBar(parent)
+	local bar = CreateFrame("Frame", nil, parent)
+	bar:SetHeight(28)
+	bar.tabs = {}
+	bar.activeId = nil
+	bar.onSelect = nil
+
+	local function Select(id)
+		if bar.activeId == id then return end
+		bar.activeId = id
+		for _, t in ipairs(bar.tabs) do
+			local on = t.id == id
+			t.label:SetTextColor(unpack(on and C.text or C.dim))
+			if on then t.uline:Show() else t.uline:Hide() end
+		end
+		if bar.onSelect then bar.onSelect(id) end
+	end
+	bar.Select = Select
+
+	function bar:SetTabs(list, activeId)
+		for _, t in ipairs(self.tabs) do t:Hide() end
+		local x = 0
+		for i, info in ipairs(list or {}) do
+			local t = self.tabs[i]
+			if not t then
+				t = CreateFrame("Button", nil, self)
+				t:SetHeight(26)
+				t.label = T.Text(t, 12, C.dim)
+				t.label:SetWordWrap(false)
+				t.label:SetPoint("LEFT", 8, 1)
+				t.uline = T.Tex(t, "ARTWORK")
+				t.uline:SetHeight(2)
+				t.uline:SetPoint("BOTTOMLEFT", 4, 0)
+				t.uline:SetPoint("BOTTOMRIGHT", -4, 0)
+				t.uline:Hide()
+				T.OnAccent(t, function(self, r, g, b) self.uline:SetVertexColor(r, g, b, 1) end)
+				t:SetScript("OnClick", function(self)
+					PlaySound("igMainMenuOptionCheckBoxOn")
+					Select(self.id)
+				end)
+				t:SetScript("OnEnter", function(self)
+					if self.id ~= bar.activeId then self.label:SetTextColor(1, 1, 1) end
+				end)
+				t:SetScript("OnLeave", function(self)
+					if self.id ~= bar.activeId then self.label:SetTextColor(unpack(C.dim)) end
+				end)
+				self.tabs[i] = t
+			end
+			t.id = info.id
+			t.label:SetText(tostring(info.label or info.id))
+			local tw = (t.label:GetStringWidth() or 40) + 16
+			t:SetWidth(max(tw, 36))
+			t:ClearAllPoints()
+			t:SetPoint("TOPLEFT", self, "TOPLEFT", x, 0)
+			t:Show()
+			x = x + t:GetWidth() + 4
+		end
+		self:SetWidth(max(x, 1))
+		local pick = activeId
+		if not pick and list and list[1] then pick = list[1].id end
+		self.activeId = nil
+		if pick then Select(pick) end
+	end
+
+	function bar:GetActive() return self.activeId end
+	function bar:HideTabs()
+		for _, t in ipairs(self.tabs) do t:Hide() end
+		self:Hide()
+	end
+
+	return bar
+end
+
+---------------------------------------------------------------------------
+-- pools
+---------------------------------------------------------------------------
+local pools = {}
+
+function W.Acquire(kind, parent, entry, adapter, width)
+	local def = Types[kind]
+	if not def then return nil end
+	local pool = pools[kind]
+	if not pool then pool = {}; pools[kind] = pool end
+	local f = pool[#pool]
+	if f then
+		pool[#pool] = nil
+		f:SetParent(parent)
+	else
+		f = def.create(parent)
+		f.kind = kind
+	end
+	f.entry, f.adapter = entry, adapter
+	def.setup(f, width)
+	f:Show()
+	return f
+end
+
+function W.Release(f)
+	if f.kind == "custom" and f.entry and type(f.entry.teardown) == "function" then
+		U.SafeCall(f.entry.teardown, f, f.adapter, f.entry)
+	end
+	f:Hide()
+	f:ClearAllPoints()
+	if f.edit and f.edit.ClearFocus then f.edit:ClearFocus() end
+	f.entry, f.adapter, f.disabled = nil, nil, nil
+	f:SetAlpha(1)
+	local pool = pools[f.kind]
+	pool[#pool + 1] = f
+end
+
+function W.Refresh(f)
+	local def = Types[f.kind]
+	local dis = U.Eval(f.entry.disabled, f.adapter) and true or false
+	if not def.isStatic then ApplyDisabled(f, dis) end
+	def.refresh(f)
+end
+
+function W.Measure(f)
+	local def = Types[f.kind]
+	if def.measure then return def.measure(f) end
+	return f:GetHeight()
+end
+
+---------------------------------------------------------------------------
+-- slim scroll pane
+---------------------------------------------------------------------------
+function W.CreateScrollPane(parent)
+	local pane = {}
+	local scroll = CreateFrame("ScrollFrame", nil, parent)
+	local child = CreateFrame("Frame", nil, scroll)
+	child:SetWidth(1); child:SetHeight(1)
+	scroll:SetScrollChild(child)
+	local bar = CreateFrame("Slider", nil, parent)
+	bar:SetOrientation("VERTICAL")
+	bar:SetWidth(4)
+	bar:SetPoint("TOPLEFT", scroll, "TOPRIGHT", 4, 0)
+	bar:SetPoint("BOTTOMLEFT", scroll, "BOTTOMRIGHT", 4, 0)
+	bar.bg = T.Tex(bar, "BACKGROUND", { 1, 1, 1, 0.04 }); bar.bg:SetAllPoints()
+	bar.thumb = bar:CreateTexture(nil, "OVERLAY")
+	bar.thumb:SetTexture(T.WHITE)
+	bar.thumb:SetWidth(4); bar.thumb:SetHeight(30)
+	bar:SetThumbTexture(bar.thumb)
+	T.OnAccent(bar, function(self, r, g, b) self.thumb:SetVertexColor(r, g, b, 0.7) end)
+	bar:SetMinMaxValues(0, 0)
+	bar:SetValue(0)
+	bar:Hide()
+	bar:SetScript("OnValueChanged", function(self, v) scroll:SetVerticalScroll(v) end)
+	scroll:EnableMouseWheel(true)
+	scroll:SetScript("OnMouseWheel", function(self, delta)
+		if not bar:IsShown() then return end
+		local lo, hi = bar:GetMinMaxValues()
+		local v = bar:GetValue() - delta * 40
+		if v < lo then v = lo elseif v > hi then v = hi end
+		bar:SetValue(v)
+	end)
+	pane.scroll, pane.child, pane.bar = scroll, child, bar
+	pane.contentHeight = 1
+	function pane:Update()
+		local h = self.contentHeight
+		local sh = scroll:GetHeight() or 0
+		child:SetWidth(max(scroll:GetWidth() or 1, 1))
+		child:SetHeight(max(h, 1))
+		local range = max(0, h - sh)
+		if range <= 0 or sh <= 0 then
+			bar:SetMinMaxValues(0, 0)
+			bar:SetValue(0)
+			bar:Hide()
+			scroll:SetVerticalScroll(0)
+		else
+			bar:SetMinMaxValues(0, range)
+			bar.thumb:SetHeight(max(20, sh * sh / h))
+			if bar:GetValue() > range then bar:SetValue(range) end
+			bar:Show()
+		end
+		scroll:UpdateScrollChildRect()
+	end
+	function pane:SetContentHeight(h) self.contentHeight = h; self:Update() end
+	function pane:GetScroll() return bar:GetValue() end
+	function pane:SetScroll(v) local _, hi = bar:GetMinMaxValues(); bar:SetValue(min(max(v or 0, 0), hi)) end
+	scroll:SetScript("OnSizeChanged", function() pane:Update() end)
+	return pane
+end

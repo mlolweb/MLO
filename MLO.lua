@@ -1,0 +1,100 @@
+-- MLO - MLO.lua: hub bootstrap and public window API
+-- Created by Sorcher @ Icecrown
+local ADDON, ns = ...
+local MLO, U, Events = ns.MLO, ns.Util, ns.Events
+
+BINDING_HEADER_MLO = "MLO"
+BINDING_NAME_MLO_TOGGLE = "Toggle MLO window"
+
+function MLO:ToggleWindow() ns.Window.Toggle() end
+function MLO:OpenWindow(pageId) ns.Window.Open(pageId) end
+function MLO:CloseWindow() ns.Window.Close() end
+function MLO:OpenPlugin(id) ns.Window.Open(id) end
+
+---------------------------------------------------------------------------
+-- Addon enable/load helpers (ACP-style via GetAddOnInfo / IsAddOnLoaded)
+-- GetAddOnInfo returns: name, title, notes, enabled, loadable, reason, security
+---------------------------------------------------------------------------
+
+-- Folder name is present in the AddOns list (not MISSING).
+function MLO.IsAddonPresent(name)
+	if type(name) ~= "string" or name == "" then return false end
+	local addonName, _, _, _, _, reason = GetAddOnInfo(name)
+	return addonName ~= nil and reason ~= "MISSING"
+end
+
+-- Checked to load on next login/reload (ACP "enabled" column).
+function MLO.IsAddonEnabled(name)
+	if type(name) ~= "string" or name == "" then return false end
+	local addonName, _, _, enabled, _, reason = GetAddOnInfo(name)
+	if not addonName or reason == "MISSING" then return false end
+	return enabled and true or false
+end
+
+-- Currently loaded in this session.
+function MLO.IsAddonLoaded(name)
+	if type(name) ~= "string" or name == "" then return false end
+	return IsAddOnLoaded(name) and true or false
+end
+
+-- Conflict if the addon is enabled for load and/or already loaded this session.
+function MLO.AddonConflicts(name)
+	if not MLO.IsAddonPresent(name) then return false end
+	return MLO.IsAddonEnabled(name) or MLO.IsAddonLoaded(name)
+end
+
+-- Plugin id -> replacement addon folder names (show warning while both active).
+local PLUGIN_CONFLICTS = {
+	fasterkeypress = { "SnowfallKeyPress" },
+	icdtracker = { "TrinketCDs" },
+}
+
+function MLO.GetPluginConflictAddons(pluginId)
+	local list = PLUGIN_CONFLICTS[pluginId]
+	if type(list) ~= "table" then return nil end
+	local out
+	for _, name in ipairs(list) do
+		if MLO.AddonConflicts(name) then
+			out = out or {}
+			out[#out + 1] = name
+		end
+	end
+	return out
+end
+
+function MLO.DisableAddonsAndReload(names)
+	if type(names) ~= "table" then return end
+	for _, name in ipairs(names) do
+		if type(name) == "string" and MLO.IsAddonPresent(name) then
+			DisableAddOn(name)
+		end
+	end
+	ReloadUI()
+end
+
+local boot = {}
+
+local function Login()
+	if ns.loggedIn then return end
+	ns.loggedIn = true
+	ns.Minimap.Init()
+	ns.Plugins.StartAll()
+	if ns.db.profile.general.loginMessage then
+		local c = "|cff" .. ns.accentHex
+		DEFAULT_CHAT_FRAME:AddMessage(c .. "MLO|r |cff909090v" .. MLO.version .. "|r |cff808080- by Sorcher@Icecrown|r - type " .. c .. "/mlo|r")
+	end
+end
+
+Events.Register(boot, "ADDON_LOADED", function(self, event, name)
+	if name ~= ADDON then return end
+	Events.Unregister(boot, "ADDON_LOADED")
+	ns.DB.Init()
+	ns.Theme.ApplyGeneral()
+	ns.Plugins.InitializeAll()
+	if IsLoggedIn and IsLoggedIn() then Login() end
+end)
+
+Events.Register(boot, "PLAYER_LOGIN", function()
+	Events.Unregister(boot, "PLAYER_LOGIN")
+	if ns.db then Login() end
+end)
