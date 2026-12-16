@@ -1,5 +1,5 @@
 ## Interface: 30300
-## Title: MLO Chat Filter |cff606060- by Sorcher|r
+## Title: MLO |cff69ccf0Chat Filter|r
 ## Notes: Chat spam filters for MLO (LoadOnDemand).
 ## Author: Sorcher @ Icecrown
 ## Version: 1.0

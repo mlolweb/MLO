@@ -289,42 +289,55 @@ function R.Layout()
 	end
 	container:SetWidth(width)
 
-	local half = (width - HALF_GAP) / 2
 	local y, rowH, col = 0, 0, 0
+	local rowBottom = 0
 	local widgetY = {} -- index -> top y in container
 	local widgetH = {}
+	local function RowMetrics(e)
+		local indent = tonumber(e.indent) or 0
+		if indent < 0 then indent = 0 end
+		local inner = max(width - indent, 80)
+		local innerHalf = (inner - HALF_GAP) / 2
+		return indent, innerHalf
+	end
+	local function CloseHalfRow()
+		y = y + rowH + GAP + rowBottom
+		rowH, rowBottom, col = 0, 0, 0
+	end
 	for i, rec in ipairs(active) do
 		local w, e = rec.widget, rec.entry
 		local isHalf = e.width == "half" and e.type ~= "header" and e.type ~= "description"
+		local indent, innerHalf = RowMetrics(e)
+		local bot = tonumber(e.bottomPadding) or 0
 		if isHalf and col == 1 then
 			w:ClearAllPoints()
-			w:SetPoint("TOPLEFT", container, "TOPLEFT", half + HALF_GAP, -y)
+			w:SetPoint("TOPLEFT", container, "TOPLEFT", indent + innerHalf + HALF_GAP, -y)
 			widgetY[i] = y
 			rowH = max(rowH, W.Measure(w))
 			widgetH[i] = rowH
-			col = 0
-			y = y + rowH + GAP
-			rowH = 0
+			if bot > rowBottom then rowBottom = bot end
+			CloseHalfRow()
 		else
-			if col == 1 then y = y + rowH + GAP; rowH = 0; col = 0 end
+			if col == 1 then CloseHalfRow() end
 			if e.type == "header" and i > 1 then y = y + 8 end
 			-- topPadding insets the row inside an expand band; bg top stays put (see groups).
 			local topPad = tonumber(e.topPadding) or 0
 			if topPad > 0 then y = y + topPad end
 			w:ClearAllPoints()
-			w:SetPoint("TOPLEFT", container, "TOPLEFT", 0, -y)
+			w:SetPoint("TOPLEFT", container, "TOPLEFT", indent, -y)
 			widgetY[i] = y
 			local h = W.Measure(w)
 			widgetH[i] = h
 			if isHalf then
 				col = 1
 				rowH = h
+				rowBottom = bot
 			else
-				y = y + h + GAP
+				y = y + h + GAP + bot
 			end
 		end
 	end
-	if col == 1 then y = y + rowH + GAP end
+	if col == 1 then CloseHalfRow() end
 	container:SetHeight(max(y, 1))
 
 	-- Expand groups: sidebar-coloured bands full scroll-child width (padding, not margin)
@@ -423,7 +436,6 @@ function R.Render(adapter, keepScroll)
 	R.UpdateHeader()
 	local width = ContentWidth()
 	renderWidth = width
-	local half = (width - HALF_GAP) / 2
 	local settings, tabs, tabId = ResolveSettings(adapter)
 	if tabs then
 		-- rebuild tab bar without recursive onSelect during SetTabs
@@ -443,8 +455,12 @@ function R.Render(adapter, keepScroll)
 			if not hidden then
 				local kind = e.type
 				if W.Types[kind] then
+					local indent = tonumber(e.indent) or 0
+					if indent < 0 then indent = 0 end
+					local inner = max(width - indent, 80)
+					local innerHalf = (inner - HALF_GAP) / 2
 					local isHalf = e.width == "half" and kind ~= "header" and kind ~= "description" and kind ~= "custom"
-					local w = W.Acquire(kind, container, e, adapter, isHalf and half or width)
+					local w = W.Acquire(kind, container, e, adapter, isHalf and innerHalf or inner)
 					W.Refresh(w)
 					active[#active + 1] = { widget = w, entry = e }
 				else

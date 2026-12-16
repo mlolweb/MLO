@@ -1,5 +1,5 @@
 ## Interface: 30300
-## Title: MLO Faster Key Press |cff606060- by Sorcher|r
+## Title: MLO |cff69ccf0Faster Key Press|r
 ## Notes: Key press acceleration for MLO (LoadOnDemand).
 ## Author: Sorcher @ Icecrown
 ## Version: 1.0

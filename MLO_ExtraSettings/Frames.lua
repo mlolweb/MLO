@@ -136,8 +136,46 @@ local function ApplyClassColors()
 	end)
 end
 
-local stanceHooked
 local alertHooked
+local stanceHost
+local stanceParent
+
+local STANCE_EVENTS = {
+	"PLAYER_ENTERING_WORLD",
+	"UPDATE_SHAPESHIFT_FORMS",
+	"UPDATE_SHAPESHIFT_USABLE",
+	"UPDATE_SHAPESHIFT_COOLDOWN",
+	"UPDATE_SHAPESHIFT_FORM",
+	"ACTIONBAR_PAGE_CHANGED",
+}
+
+local function HideStanceBar()
+	if not ShapeshiftBarFrame then return end
+	if not stanceHost then
+		stanceHost = CreateFrame("Frame", nil, UIParent)
+		stanceHost:Hide()
+	end
+	if not stanceParent then
+		stanceParent = ShapeshiftBarFrame:GetParent()
+	end
+	ShapeshiftBarFrame:UnregisterAllEvents()
+	ShapeshiftBarFrame:SetParent(stanceHost)
+	ShapeshiftBarFrame:Hide()
+end
+
+local function ShowStanceBar()
+	if not ShapeshiftBarFrame then return end
+	if stanceParent then
+		ShapeshiftBarFrame:SetParent(stanceParent)
+	end
+	local i
+	for i = 1, #STANCE_EVENTS do
+		ShapeshiftBarFrame:RegisterEvent(STANCE_EVENTS[i])
+	end
+	if ShapeshiftBar_Update then
+		ShapeshiftBar_Update()
+	end
+end
 
 local function ApplyVisibility()
 	local hideGryph = ES.IsRunning() and ES.Get("NoGryphons")
@@ -148,22 +186,12 @@ local function ApplyVisibility()
 		if hideGryph then MainMenuBarRightEndCap:Hide() else MainMenuBarRightEndCap:Show() end
 	end
 
-	-- Hide only (no UnregisterAllEvents) so Show restores cleanly
-	local hideStance = ES.IsRunning() and ES.Get("NoClassBar")
-	if ShapeshiftBarFrame then
-		if hideStance then
-			ShapeshiftBarFrame:Hide()
-			if not stanceHooked then
-				stanceHooked = true
-				hooksecurefunc(ShapeshiftBarFrame, "Show", function()
-					if ES.IsRunning() and ES.Get("NoClassBar") then
-						ShapeshiftBarFrame:Hide()
-					end
-				end)
-			end
-		else
-			ShapeshiftBarFrame:Show()
-		end
+	-- Parent onto a hidden frame so the game cannot Show() it back.
+	-- Off: restore the original parent and let ShapeshiftBar_Update decide visibility.
+	if ES.IsRunning() and ES.Get("NoClassBar") then
+		HideStanceBar()
+	else
+		ShowStanceBar()
 	end
 
 	local hideAlerts = ES.IsRunning() and ES.Get("NoAlerts")

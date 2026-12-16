@@ -739,6 +739,7 @@ end
 ---------------------------------------------------------------------------
 local ignoreFrame, ignoreHost, ignoreEdit, ignoreAdd, ignoreList, ignoreScroll, ignoreBar
 local ignoreRowPool = {}
+local ignoreHostWidth
 local IGNORE_ROW_H = 22
 local IGNORE_ADD_W = 70
 local IGNORE_ADD_GAP = 6
@@ -858,8 +859,7 @@ local function AcquireIgnoreRow(i)
 			CF.IgnoreEditorRefresh()
 		end
 	end)
-	row.remove:SetPoint("RIGHT", -2, 0)
-	row.name:SetPoint("RIGHT", row.remove, "LEFT", -6, 0)
+	row.remove:SetPoint("LEFT", row.name, "RIGHT", 6, 0)
 	ignoreRowPool[i] = row
 	return row
 end
@@ -883,6 +883,8 @@ function CF.IgnoreEditorMount(host)
 	if not host then return end
 	EnsureIgnoreFrame()
 	ignoreHost = host
+	local hw = host:GetWidth() or 0
+	if hw >= 80 then ignoreHostWidth = hw end
 	host:EnableMouse(false)
 	ignoreFrame:SetParent(host)
 	ignoreFrame:ClearAllPoints()
@@ -893,6 +895,7 @@ end
 
 function CF.IgnoreEditorUnmount()
 	ignoreHost = nil
+	ignoreHostWidth = nil
 	if not ignoreFrame then return end
 	if ignoreEdit then ignoreEdit:ClearFocus() end
 	ignoreFrame:Hide()
@@ -902,8 +905,13 @@ end
 
 function CF.IgnoreEditorRefresh()
 	if not ignoreFrame or not ignoreHost or not ignoreFrame:IsShown() then return end
-	local w = ignoreFrame:GetWidth() or ignoreHost:GetWidth() or 360
-	-- Name field at 35% of the old full-row width (reduced by 65%), Add stays beside it.
+	-- Use the width captured when the page was built. Reading GetWidth() here
+	-- follows the list contents, so the name box changed size on every remove.
+	local w = ignoreHostWidth
+	if not w or w < 80 then
+		w = ignoreHost:GetWidth() or 360
+		if w >= 80 then ignoreHostWidth = w end
+	end
 	local oldFull = math.max(80, w - IGNORE_ADD_W - IGNORE_ADD_GAP)
 	local editW = math.max(80, math.floor(oldFull * 0.35 + 0.5))
 	if ignoreEdit then
@@ -927,11 +935,13 @@ function CF.IgnoreEditorRefresh()
 		local name = names[i]
 		if name then
 			row._name = name
-			row.name:SetWidth(math.max(40, listW - IGNORE_REMOVE_W - 16))
 			row.name:SetText(name)
+			local tw = row.name:GetStringWidth() or 0
+			if tw < 1 then tw = 7 * #name end
+			row.name:SetWidth(tw + 4)
 			row:ClearAllPoints()
 			row:SetPoint("TOPLEFT", 0, -((i - 1) * IGNORE_ROW_H))
-			row:SetPoint("TOPRIGHT", 0, -((i - 1) * IGNORE_ROW_H))
+			row:SetWidth(tw + IGNORE_REMOVE_W + 18)
 			row:Show()
 		else
 			row._name = nil

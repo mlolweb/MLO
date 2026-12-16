@@ -465,19 +465,53 @@ function CF.IsSoftIgnored(name)
 	return IsSoftIgnored(name)
 end
 
+-- Chat name menu (right-click a player link). "Ignore +" sits under Blizzard Ignore.
+CF.SOFT_IGNORE_BUTTON = "MLO_CF_SOFTIGNORE"
+
+function CF.EnsureSoftIgnoreMenu(buttons, menus)
+	buttons = buttons or _G.UnitPopupButtons
+	menus = menus or _G.UnitPopupMenus
+	if type(buttons) ~= "table" or type(menus) ~= "table" then return false end
+	if type(buttons[CF.SOFT_IGNORE_BUTTON]) ~= "table" then
+		buttons[CF.SOFT_IGNORE_BUTTON] = { text = "Ignore +", dist = 0 }
+	else
+		buttons[CF.SOFT_IGNORE_BUTTON].text = "Ignore +"
+	end
+	local menu = menus["FRIEND"]
+	if type(menu) ~= "table" then return false end
+	local i
+	for i = 1, #menu do
+		if menu[i] == CF.SOFT_IGNORE_BUTTON then return true end
+	end
+	for i = 1, #menu do
+		if menu[i] == "IGNORE" then
+			table.insert(menu, i + 1, CF.SOFT_IGNORE_BUTTON)
+			return true
+		end
+	end
+	for i = 1, #menu do
+		if menu[i] == "CANCEL" then
+			table.insert(menu, i, CF.SOFT_IGNORE_BUTTON)
+			return true
+		end
+	end
+	menu[#menu + 1] = CF.SOFT_IGNORE_BUTTON
+	return true
+end
+
 ---------------------------------------------------------------------------
 -- Language detection (Russian Cyrillic / Latin America Spanish+Portuguese)
 --
 -- Russian: count real Cyrillic letters (UTF-8 U+0400–04FF). Need enough
 -- letters that a single pasted glyph cannot false-trigger.
 --
--- Latin: Spanish/Portuguese cannot be told from English by script alone.
--- Score = strong markers (ñ ¿ ¡ ã õ ç) + weak accents (áéíóú…) + weighted
--- chat lexicon. Threshold avoids "group/dps/level" English false hits.
+-- Latin / French / Bulgarian: these share the Latin alphabet with English.
+-- A message matches only when it contains two or more distinct lexicon words,
+-- so one casual word ("hola", "bonjour") does not hide the line.
 ---------------------------------------------------------------------------
 local RU_MIN_LETTERS = 3
 local RU_MIN_RATIO = 0.35 -- of letters that are Cyrillic, when mixed
-local LATAM_SCORE_NEED = 4
+local LANG_MIN_WORDS = 2
 
 local function StripChatCodes(s)
 	s = tostring(s or "")
@@ -563,10 +597,12 @@ end
 -- 3 = very strong ES/PT chat, 2 = strong, 1 = supportive (needs company).
 local LATAM_WEIGHT = {
 	hola = 3, buenas = 2, saluda = 2, saludos = 2, amistad = 2,
-	busco = 3, buscando = 3, necesito = 3, alguien = 3, quien = 2,
+	busco = 3, buscando = 3, necesito = 3, alguien = 3, alguein = 3, alguin = 3, quien = 2,
 	donde = 2, cuando = 2, tambien = 2, gracias = 3, porfa = 3, porfis = 2,
 	favor = 1, ayuda = 2, rapido = 1, urgente = 1,
 	tengo = 2, vendo = 2, vende = 2, compro = 2, compra = 1,
+	quiero = 3, kiero = 3, nuevo = 2, nueva = 2, oro = 2, poco = 2, poquito = 2,
+	dona = 2, donar = 2, doname = 3, montura = 3, monturas = 3,
 	maestro = 2, hermana = 2, hermano = 2, hermandad = 3,
 	grupo = 2, nivel = 1, guilde = 2, guilda = 2, recluta = 3, reclutando = 3,
 	tanke = 2, tanque = 2, sanador = 2, sanadores = 2, dpsero = 2, dpsera = 2,
@@ -579,16 +615,44 @@ local LATAM_WEIGHT = {
 	brasileiro = 3, brasil = 2, argentina = 2, mexico = 1, chile = 1,
 }
 
-local function LatAmWordScore(folded)
+-- Bulgarian recruitment spam on Icecrown is usually Latin transliteration, not Cyrillic.
+local BG_WEIGHT = {
+	bulgarski = 3, balgarski = 3,
+	tursi = 3, tursim = 3, tarsi = 3, tarsim = 3, tyrsi = 3,
+	igrachi = 3, igracha = 3, igrach = 3, igraem = 3, igraeme = 3,
+	poznanie = 3, poznaniya = 3, poznaniyata = 3,
+	svoite = 2, geroi = 3, geroite = 3,
+	raidove = 3, raidovete = 3, reidove = 3,
+	aktivni = 2, aktiven = 2, opit = 2, opitni = 3,
+	nabor = 3, nabira = 3, nabirame = 3,
+	seriozni = 3, seriozen = 3, seriozna = 3,
+	vsichki = 2, vsichkite = 2, napredak = 2,
+}
+
+-- French recruitment spam. Skip short function words and one-off greetings.
+local FR_WEIGHT = {
+	recrute = 3, recrutons = 3, recrutement = 3, recruter = 3,
+	joueurs = 3, joueur = 2, joueuses = 3, joueuse = 2,
+	cherchons = 3, cherchent = 3,
+	bienvenus = 3, bienvenues = 3, bienvenue = 2,
+	ambiance = 3, serieux = 3, serieuse = 3, serieuses = 3,
+	semaine = 2, semaines = 2,
+	objectif = 3, objectifs = 3,
+	progresser = 3, progression = 2,
+	ensemble = 2,
+	francais = 3, francaise = 3, francaises = 3,
+	guilde = 2,
+}
+
+local function WordListScore(folded, weights)
 	local score, hits = 0, 0
 	local seen = {}
-	for word in gmatch(folded, "[%a][%a]+") do -- min 2 letters
-		local w = LATAM_WEIGHT[word]
+	for word in gmatch(folded, "[%a][%a]+") do
+		local w = weights[word]
 		if w and not seen[word] then
 			seen[word] = true
 			score = score + w
 			hits = hits + 1
-			if score >= LATAM_SCORE_NEED then return score, hits end
 		end
 	end
 	return score, hits
@@ -605,20 +669,29 @@ local function IsRussianText(msg)
 	return (cyr / letters) >= RU_MIN_RATIO
 end
 
+local function IsWordListText(msg, weights)
+	local raw = StripChatCodes(msg)
+	local _, hits = WordListScore(FoldLatAm(raw), weights)
+	return hits >= LANG_MIN_WORDS
+end
+
+local function IsBulgarianText(msg)
+	return IsWordListText(msg, BG_WEIGHT)
+end
+
+local function IsFrenchText(msg)
+	return IsWordListText(msg, FR_WEIGHT)
+end
+
 local function IsLatinAmericaText(msg)
 	local raw = StripChatCodes(msg)
 	-- If the line is clearly Russian, do not also tag it Latin.
-	local cyr, latin, strong, weak = ScanScripts(raw)
+	local cyr, latin = ScanScripts(raw)
 	if cyr >= RU_MIN_LETTERS and (latin == 0 or (cyr / (cyr + latin)) >= RU_MIN_RATIO) then
 		return false
 	end
-	local score = strong * 4 + weak
-	if score >= LATAM_SCORE_NEED then return true end
-	local wordScore = LatAmWordScore(FoldLatAm(raw))
-	score = score + wordScore
-	-- One strong marker (ñ/¿) + any lexicon hit is enough.
-	if strong >= 1 and wordScore >= 1 then return true end
-	return score >= LATAM_SCORE_NEED
+	-- Two distinct lexicon words. One "hola" or a single ñ is not enough.
+	return IsWordListText(msg, LATAM_WEIGHT)
 end
 
 -- Fine-grained channel key for language filters (never party/raid/guild).
@@ -662,6 +735,16 @@ local function LanguageBlocked(event, msg, channelLine, channelName)
 			return true, "Russian"
 		end
 	end
+	if Cfg("langBulgarian", false) and LanguageChannelEnabled("langBulgarian", channelKey) then
+		if IsBulgarianText(msg) then
+			return true, "Bulgarian"
+		end
+	end
+	if Cfg("langFrench", false) and LanguageChannelEnabled("langFrench", channelKey) then
+		if IsFrenchText(msg) then
+			return true, "French"
+		end
+	end
 	if Cfg("langLatin", false) and LanguageChannelEnabled("langLatin", channelKey) then
 		if IsLatinAmericaText(msg) then
 			return true, "Latin"
@@ -671,6 +754,8 @@ local function LanguageBlocked(event, msg, channelLine, channelName)
 end
 
 CF.IsRussianText = IsRussianText
+CF.IsBulgarianText = IsBulgarianText
+CF.IsFrenchText = IsFrenchText
 CF.IsLatinAmericaText = IsLatinAmericaText
 CF.LanguageChannelKey = LanguageChannelKey
 
@@ -1231,6 +1316,9 @@ end
 function CF.Bind(P)
 	plugin = P
 	local enableFromCfx = CF.MigrateFromChatFilterX(P)
+	if P and P.db and P.db.importedFromCfx then
+		CF.SyncDefaultButtonFilters(P.db)
+	end
 	if enableFromCfx ~= nil and ns.db and ns.db.profile and ns.db.profile.plugins and not CF._cfxEnableApplied then
 		local rec = ns.db.profile.plugins[P.id]
 		if rec then

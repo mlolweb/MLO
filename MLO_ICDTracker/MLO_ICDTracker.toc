@@ -1,5 +1,5 @@
 ## Interface: 30300
-## Title: MLO ICD Tracker |cff606060- by Sorcher|r
+## Title: MLO |cff69ccf0ICD Tracker|r
 ## Notes: Internal cooldown tracker for MLO (LoadOnDemand).
 ## Author: Sorcher @ Icecrown
 ## Version: 1.0

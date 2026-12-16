@@ -158,3 +158,39 @@ end
 if _G.MLO and _G.MLO.RegisterPlugin then
 	P = _G.MLO:RegisterPlugin(def) or P
 end
+
+-- Right-click a name in chat: "Ignore +" under Blizzard's Ignore.
+if CF.EnsureSoftIgnoreMenu then
+	CF.EnsureSoftIgnoreMenu()
+end
+if type(hooksecurefunc) == "function" and not CF._softIgnoreMenuHooked then
+	CF._softIgnoreMenuHooked = true
+	hooksecurefunc("UnitPopup_OnClick", function(self)
+		if not self or self.value ~= CF.SOFT_IGNORE_BUTTON then return end
+		local dd = _G.UIDROPDOWNMENU_OPEN_MENU or _G.UIDROPDOWNMENU_INIT_MENU
+		local name = dd and dd.name
+		if (type(name) ~= "string" or name == "") and dd and dd.unit and type(UnitName) == "function" then
+			name = UnitName(dd.unit)
+		end
+		if type(name) ~= "string" or name == "" then
+			if P then P:Print("could not read that name.") end
+			return
+		end
+		if CF.IsSoftIgnored(name) then
+			if CF.RemoveSoftIgnore(name) then
+				if P then P:Print("removed soft-ignore: " .. CF.Esc(name)) end
+				if ns.Window and ns.Window.RefreshAll then ns.Window.RefreshAll() end
+			elseif P then
+				P:Print("not on soft-ignore list: " .. CF.Esc(name))
+			end
+			return
+		end
+		local ok, result = CF.AddSoftIgnore(name)
+		if ok then
+			if P then P:Print("soft-ignore added: " .. CF.Esc(result) .. " (account-wide, silent)") end
+			if ns.Window and ns.Window.RefreshAll then ns.Window.RefreshAll() end
+		elseif P then
+			P:Print(tostring(result or "could not add that name."))
+		end
+	end)
+end

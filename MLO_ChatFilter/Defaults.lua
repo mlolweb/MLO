@@ -15,13 +15,18 @@ CF.MAX_WINDOW = 30
 CF.MAX_CHANNELS = 12
 CF.LOG_SIZE = 50
 
+-- Bump when shipped button filters change. Matching saved buttons (by name) are updated once.
+CF.FILTER_DEFAULTS_VERSION = 2
+
 -- Numbered forms are whole-word so "Flowers 10g" or "healers 10 man" are not hidden by "rs 10".
 CF.DEFAULT_FILTERS = {
-	["icc 10"] = "=icc10, =icc 10, =icc(10), =icc (10), =icc-10, LF+bane+run, bane run",
-	["icc 25"] = "=icc25, =icc 25, =icc(25), =icc (25), =icc-25, LF+bane+run, bane run",
+	["icc 10"] = "icc10, icc 10, icc(10), icc (10), icc-10, LF+bane+run, bane run, icc",
+	["icc 25"] = "icc25, icc 25, icc(25), icc (25), icc-25, LF+bane+run, bane run, icc",
 	["rs"] = "=rs10, =rs25, =rs 10, =rs 25, =rs(10), =rs(25), =rs (10), =rs (25), =rs-10, =rs-25",
 	["toc"] = "=toc10, =toc25, =togc10, =togc25, =toc 10, =toc 25, =togc 10, =togc 25, =toc(10), =toc(25), =togc(10), =togc(25), =toc (10), =toc (25), =togc (10), =togc (25)",
 	["voa"] = "=voa10, =voa25, =voa 10, =voa 25, =voa(10), =voa(25), =voa (10), =voa (25), =voa-10, =voa-25, =woa10, =woa25, =woa 10, =woa 25, =woa(10), =woa(25), =woa (10), =woa (25), =woa-10, =woa-25",
+	["guild"] = "guild+latina, guild+dkp, guilde+discord, guild+apply+discord,gildia+discord, pve+guild+RUS, pve+guild",
+	["chartrade"] = "WTB + warrior|paladin|hunter|rogue|priest|death knight|shaman|mage|warlock|druid|war|warr|pally|hunt|rog|priest|dk|shammy|mage|lock,, WTS + warrior|paladin|hunter|rogue|priest|death knight|shaman|mage|warlock|druid|war|warr|pally|hunt|rog|priest|dk|shammy|mage|lock,, WTB|WTS + BIS",
 }
 
 -- Defaults shipped before ChatFilterX 2.1.0 (upgrade only when text matches exactly).
@@ -83,6 +88,8 @@ function CF.DefaultChannels()
 		{ order = 3, name = "RS", text = CF.DEFAULT_FILTERS["rs"], on = false, scope = "ALL" },
 		{ order = 4, name = "ToC", text = CF.DEFAULT_FILTERS["toc"], on = false, scope = "ALL" },
 		{ order = 5, name = "VOA", text = CF.DEFAULT_FILTERS["voa"], on = false, scope = "ALL" },
+		{ order = 6, name = "Guild", text = CF.DEFAULT_FILTERS["guild"], on = false, scope = "ALL" },
+		{ order = 7, name = "CharTrade", text = CF.DEFAULT_FILTERS["chartrade"], on = false, scope = "ALL" },
 	}
 	local out = {}
 	for i = 1, #list do
@@ -99,6 +106,29 @@ function CF.UpgradeChannelDefaults(channels)
 			row.text = CF.UPGRADE_TEXT[row.text]
 		end
 	end
+end
+
+-- Once per FILTER_DEFAULTS_VERSION: replace filter text on buttons whose name matches a shipped default.
+-- Custom button names are left alone. Later edits stick until the version is bumped again.
+function CF.SyncDefaultButtonFilters(db)
+	if type(db) ~= "table" then return end
+	local ver = tonumber(db.filterDefaultsVersion) or 0
+	if ver >= CF.FILTER_DEFAULTS_VERSION then return end
+	local channels = db.channels
+	if type(channels) == "table" then
+		local i
+		for i = 1, #channels do
+			local row = channels[i]
+			if type(row) == "table" then
+				local key = lower(Trim(row.name))
+				local text = CF.DEFAULT_FILTERS[key]
+				if text then
+					row.text = text
+				end
+			end
+		end
+	end
+	db.filterDefaultsVersion = CF.FILTER_DEFAULTS_VERSION
 end
 
 -- Language filter channel keys (party/raid/guild are never filtered).
@@ -158,8 +188,12 @@ CF.defaults = {
 -- Merge language defaults into CF.defaults.
 do
 	local ru = LangDefaults("langRussian")
+	local bg = LangDefaults("langBulgarian")
+	local fr = LangDefaults("langFrench")
 	local la = LangDefaults("langLatin")
 	for k, v in pairs(ru) do CF.defaults[k] = v end
+	for k, v in pairs(bg) do CF.defaults[k] = v end
+	for k, v in pairs(fr) do CF.defaults[k] = v end
 	for k, v in pairs(la) do CF.defaults[k] = v end
 end
 
@@ -216,6 +250,7 @@ function CF.MigrateFromChatFilterX(P)
 	end
 
 	SeedChannels(db)
+	CF.SyncDefaultButtonFilters(db)
 	db.importedFromCfx = true
 	db.globalScope = ValidScope(db.globalScope)
 	db.throttleWindow = ClampWindow(db.throttleWindow)

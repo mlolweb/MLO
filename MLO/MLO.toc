@@ -1,5 +1,5 @@
 ## Interface: 30300
-## Title: MLO |cff606060- by Sorcher|r
+## Title: MLO  |cff606060- by Sorcher@Icecrown|r
 ## Notes: Modular feature hub: plugins and their settings in one modern window.
 ## Author: Sorcher @ Icecrown
 ## Version: 1.0

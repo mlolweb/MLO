@@ -1,5 +1,5 @@
 ## Interface: 30300
-## Title: MLO Extra Settings |cff606060- by Sorcher|r
+## Title: MLO |cff69ccf0Extra Settings|r
 ## Notes: Quality of life options for MLO (LoadOnDemand).
 ## Author: Sorcher @ Icecrown
 ## Version: 1.0

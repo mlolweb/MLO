@@ -78,8 +78,9 @@ local function LangChannelToggles(prefix)
 			"Hide matching " .. (labels[ch] or ch) .. " messages for this language.",
 			parentOff(prefix))
 		e.width = "half"
-		-- Separate the language master toggle from its channel grid.
-		if i == 1 then e.topPadding = 15 end
+		e.indent = 22
+		if i == 1 then e.topPadding = 10 end
+		if i == #channels then e.bottomPadding = 14 end
 		list[#list + 1] = e
 	end
 	return list
@@ -98,14 +99,20 @@ function CF.BuildSettingsTabs()
 		{
 			type = "description",
 			fontSize = "small",
-			label = "Hide messages based on languages. Party, raid, guild and battleground chat is never filtered. Each language has its own channel list.",
+			label = "Hide messages based on languages. Party, raid, guild and battleground chat is never filtered. Each language has its own channel list. Latin, French and Bulgarian need two or more of their own words, so one casual word is not hidden.",
 		},
 		Tog("langRussian", "Russian",
 			"Hide messages that contain Cyrillic (Russian) script."),
 	}
 	AppendAll(languagesSettings, LangChannelToggles("langRussian"))
+	languagesSettings[#languagesSettings + 1] = Tog("langBulgarian", "Bulgarian",
+		"Hide Bulgarian recruitment chat written in Latin letters. Needs two or more Bulgarian words.")
+	AppendAll(languagesSettings, LangChannelToggles("langBulgarian"))
+	languagesSettings[#languagesSettings + 1] = Tog("langFrench", "French",
+		"Hide French recruitment chat. Needs two or more French words.")
+	AppendAll(languagesSettings, LangChannelToggles("langFrench"))
 	languagesSettings[#languagesSettings + 1] = Tog("langLatin", "Latin",
-		"Hide Latin American Spanish and Portuguese. Detects ñ/¿/¡/ã/õ and common chat words.")
+		"Hide Latin American Spanish and Portuguese. Needs two or more of those words.")
 	AppendAll(languagesSettings, LangChannelToggles("langLatin"))
 
 	return {

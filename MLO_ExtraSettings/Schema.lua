@@ -305,7 +305,7 @@ function ES.BuildSettingsTabs()
 				Hdr("Visibility"),
 				Tog("NoAlerts", "Hide alerts", "Hide achievement alert frames.", true),
 				Tog("NoGryphons", "Hide gryphons", "Hide main bar end caps.", true),
-				Tog("NoClassBar", "Hide stance bar", "Hide the stance/shapeshift bar.", true),
+				Tog("NoClassBar", "Hide stance bar", "Hide the stance/shapeshift bar."),
 			},
 		},
 		{
