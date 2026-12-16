@@ -1,0 +1,19 @@
+## Interface: 30300
+## Title: MLO ICD Tracker |cff606060- by Sorcher|r
+## Notes: Internal cooldown tracker for MLO (LoadOnDemand).
+## Author: Sorcher @ Icecrown
+## Version: 1.0
+## Dependencies: MLO
+## LoadOnDemand: 1
+## OptionalDeps: OmniCC, Bartender4, Dominos, LibSharedMedia-3.0
+## X-Category: Utility
+
+libs\LibInternalCooldowns-1.1\lib.xml
+libs\PoolCompat.lua
+libs\LibCustomGlow-1.0\LibCustomGlow-1.0.lua
+Data.lua
+Glow.lua
+Controls.lua
+Icons.lua
+Overlay.lua
+MLO_icdtracker.lua

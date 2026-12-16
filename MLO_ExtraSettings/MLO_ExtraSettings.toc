@@ -1,0 +1,22 @@
+## Interface: 30300
+## Title: MLO Extra Settings |cff606060- by Sorcher|r
+## Notes: Quality of life options for MLO (LoadOnDemand).
+## Author: Sorcher @ Icecrown
+## Version: 1.0
+## Dependencies: MLO
+## LoadOnDemand: 1
+## OptionalDeps: LibSharedMedia-3.0
+## X-Category: Utility
+
+Defaults.lua
+Core.lua
+Collisions.lua
+Automation.lua
+Social.lua
+System.lua
+Text.lua
+Chat.lua
+Interface.lua
+Frames.lua
+Schema.lua
+MLO_extrasettings.lua

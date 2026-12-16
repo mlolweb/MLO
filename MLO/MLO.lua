@@ -1,0 +1,131 @@
+-- MLO - MLO.lua: hub bootstrap and public window API
+-- Created by Sorcher @ Icecrown
+local ADDON, ns = ...
+local MLO, U, Events = ns.MLO, ns.Util, ns.Events
+
+BINDING_HEADER_MLO = "MLO"
+BINDING_NAME_MLO_TOGGLE = "Toggle MLO window"
+
+function MLO:ToggleWindow() ns.Window.Toggle() end
+function MLO:OpenWindow(pageId) ns.Window.Open(pageId) end
+function MLO:CloseWindow() ns.Window.Close() end
+function MLO:OpenPlugin(id) ns.Window.Open(id) end
+
+---------------------------------------------------------------------------
+-- Addon enable/load helpers (ACP-style via GetAddOnInfo / IsAddOnLoaded)
+-- GetAddOnInfo returns: name, title, notes, enabled, loadable, reason, security
+-- Resolve by index scan first — GetAddOnInfo("Name") is unreliable on some 3.3.5 cores.
+---------------------------------------------------------------------------
+
+local function ResolveAddon(folder)
+	if type(folder) ~= "string" or folder == "" then return nil end
+	local want = string.lower(folder)
+	local n = 0
+	if GetNumAddOns then n = tonumber(GetNumAddOns()) or 0 end
+	local i
+	for i = 1, n do
+		local name, _, _, enabled, loadable, reason = GetAddOnInfo(i)
+		if type(name) == "string" and name ~= "" and string.lower(name) == want then
+			return name, enabled, loadable, reason
+		end
+	end
+	return nil
+end
+
+-- Folder name is present in the AddOns list (not MISSING).
+function MLO.IsAddonPresent(name)
+	local addonName = ResolveAddon(name)
+	return addonName ~= nil
+end
+
+-- Checked to load on next login/reload (ACP "enabled" column).
+function MLO.IsAddonEnabled(name)
+	local addonName, enabled = ResolveAddon(name)
+	if not addonName then return false end
+	return enabled and true or false
+end
+
+-- Currently loaded in this session.
+function MLO.IsAddonLoaded(name)
+	if type(name) ~= "string" or name == "" then return false end
+	if IsAddOnLoaded(name) then return true end
+	local addonName = ResolveAddon(name)
+	return addonName and IsAddOnLoaded(addonName) and true or false
+end
+
+-- Conflict if the addon is enabled for load and/or already loaded this session.
+function MLO.AddonConflicts(name)
+	if MLO.IsAddonLoaded(name) then return true end
+	return MLO.IsAddonEnabled(name)
+end
+
+function MLO.GetPluginConflictAddons(pluginId)
+	if ns.Features and ns.Features.GetConflicts then
+		return ns.Features.GetConflicts(pluginId)
+	end
+	return nil
+end
+
+function MLO.DisableAddonsAndReload(names)
+	if type(names) ~= "table" then return end
+	if ns.Window and ns.Window.RememberForReload then
+		ns.Window.RememberForReload()
+	end
+	for _, name in ipairs(names) do
+		if type(name) == "string" and MLO.IsAddonPresent(name) then
+			DisableAddOn(name)
+		end
+	end
+	ReloadUI()
+end
+
+local boot = {}
+local restoreQueued
+
+local function QueueWindowRestore()
+	if restoreQueued or not ns.db or not ns.Window then return end
+	local flag = ns.db.global.window and ns.db.global.window.restoreOpen
+	if not flag then return end
+	restoreQueued = true
+	-- After the world UI is up (Reload UI / login); short delay so plugins finish StartAll
+	MLO:After(0.3, function()
+		restoreQueued = false
+		if ns.Window and ns.Window.TryRestoreAfterReload then
+			ns.Window.TryRestoreAfterReload()
+		end
+	end)
+end
+
+local function Login()
+	if ns.loggedIn then return end
+	ns.loggedIn = true
+	ns.Minimap.Init()
+	ns.Plugins.StartAll()
+	if ns.db.profile.general.loginMessage then
+		local c = "|cff" .. ns.accentHex
+		DEFAULT_CHAT_FRAME:AddMessage(c .. "MLO|r |cff909090v" .. MLO.version .. "|r |cff808080- by Sorcher@Icecrown|r - type " .. c .. "/mlo|r")
+	end
+	QueueWindowRestore()
+end
+
+Events.Register(boot, "ADDON_LOADED", function(self, event, name)
+	if name ~= ADDON then return end
+	Events.Unregister(boot, "ADDON_LOADED")
+	ns.DB.Init()
+	if ns.Features and ns.Features.LoadEnabled then
+		ns.Features.LoadEnabled()
+	end
+	ns.Theme.ApplyGeneral()
+	ns.Plugins.InitializeAll()
+	if IsLoggedIn and IsLoggedIn() then Login() end
+end)
+
+Events.Register(boot, "PLAYER_LOGIN", function()
+	Events.Unregister(boot, "PLAYER_LOGIN")
+	if ns.db then Login() end
+end)
+
+-- Reload UI: world UI is ready here; catch restore if login timer was too early
+Events.Register(boot, "PLAYER_ENTERING_WORLD", function()
+	QueueWindowRestore()
+end)

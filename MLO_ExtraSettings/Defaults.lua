@@ -1,0 +1,133 @@
+-- MLO Extra Settings - AceDB defaults (all features off until enabled)
+-- Created by Sorcher @ Icecrown
+local ADDON = ...
+local MLO = _G.MLO
+local ns = MLO and MLO.GetNamespace and MLO.GetNamespace()
+if not ns then return end
+local ES = ns.ExtraSettings or {}
+ns.ExtraSettings = ES
+
+ES.defaults = {
+	-- Automation
+	AutomateQuests = false,
+	AutoQuestAvailable = true,
+	AutoQuestCompleted = true,
+	AutoQuestShift = false,
+	AutoQuestKey = 1, -- 1 SHIFT, 2 ALT, 3 CTRL
+	AutomateGossip = false,
+	AutoAcceptSummon = false,
+	AutoAcceptRes = false,
+	AutoResNoCombat = true,
+	AutoReleasePvP = false,
+	AutoReleaseNoAlterac = true,
+	AutoReleaseDelay = 1000,
+	AutoSellJunk = false,
+	AutoSellShowSummary = true,
+	AutoSellExcludeList = "",
+	AutoRepairGear = false,
+	AutoRepairGuildFunds = true,
+	AutoRepairShowSummary = true,
+
+	-- Social
+	NoDuelRequests = false,
+	NoPartyInvites = false,
+	NoGuildInvites = false,
+	AcceptPartyFriends = false,
+	InviteFromWhisper = false,
+	InviteFriendsOnly = true,
+	InvKey = "inv",
+	FriendlyGuild = false,
+
+	-- Chat layout/mechanics only (message filters are MLO Chat Filter)
+	UseEasyChatResizing = false,
+	NoCombatLogTab = false,
+	NoChatButtons = false,
+	UnclampChat = false,
+	MoveChatEditBoxToTop = false,
+	MoreFontSizes = false,
+	AltClickInv = false,
+	NoStickyChat = false,
+	UseArrowKeysInChat = false,
+	NoChatFade = false,
+	UnivGroupColor = false,
+	ClassColorsInChat = false,
+	RecentChatWindow = false,
+	MaxChatHstory = false,
+
+	-- Text
+	HideErrorMessages = false,
+	NoHitIndicators = false,
+	HideZoneText = false,
+	HideKeybindText = false,
+	HideMacroText = false,
+	MailFontChange = false,
+	LeaPlusMailFontSize = 15,
+	MailFontStyle = false,
+	MailFontFile = "Fonts\\FRIZQT__.TTF",
+	QuestFontChange = false,
+	LeaPlusQuestFontSize = 15,
+	BookFontChange = false,
+	LeaPlusBookFontSize = 15,
+
+	-- Interface
+	MinimapModder = false,
+	HideMiniZoomBtns = false,
+	HideMiniZoneText = false,
+	HideMiniMapButton = false,
+	HideMiniTracking = false,
+	HideMiniCalendar = false,
+	SquareMinimap = false,
+	ShowWhoPinged = false,
+	MinimapScale = 1,
+	MiniClusterScale = 1,
+	TipModEnable = false,
+	TipNoHealthBar = false,
+	TipCursorX = 0,
+	TipCursorY = 0,
+	LeaPlusTipSize = 1,
+	EnhanceQuestLog = false,
+	EnhanceQuestLevels = true,
+	EnhanceProfessions = false,
+	ShowVolume = false,
+	ShowVanityControls = false,
+	ShowFlightTimes = false,
+	FlightBarBackground = true,
+	FlightBarDestination = true,
+	FlightBarFillBar = false,
+	FlightBarScale = 1.5,
+	FlightBarWidth = 230,
+	FlightTimes = {},
+
+	-- Frames
+	FrmEnabled = false,
+	ManageBuffs = false,
+	ManageDeBuffs = false,
+	ManageWidget = false,
+	ManageFocus = false,
+	ManageTimer = false,
+	ManageDurability = false,
+	ManageVehicle = false,
+	ManageTracker = false,
+	ClassColFrames = false,
+	ClassColPlayer = true,
+	ClassColTarget = true,
+	NoAlerts = false,
+	NoGryphons = false,
+	NoClassBar = false,
+	Frames = {},
+
+	-- System
+	NoScreenGlow = false,
+	NoScreenEffects = false,
+	SetWeatherDensity = false,
+	WeatherLevel = 3,
+	MaxCameraZoom = false,
+	ViewPortEnable = false,
+	ViewPortTop = 0,
+	ViewPortBottom = 0,
+	NoRestedEmotes = false,
+	FasterLooting = false,
+	FasterMovieSkip = false,
+	CombatPlates = false,
+	EasyItemDestroy = false,
+}

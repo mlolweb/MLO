@@ -62,7 +62,7 @@ retail_guard() {
   while IFS= read -r -d '' file; do
     files+=("$file")
   done < <(find . -type f \( -name '*.lua' -o -name '*.xml' -o -name '*.toc' \) \
-    -not -path './.git/*' -not -path './libs/*' -print0)
+    -not -path './.git/*' -not -path '*/libs/*' -print0)
 
   if [[ ${#files[@]} -eq 0 ]]; then
     echo "Retail API guard: no source files."
@@ -232,14 +232,11 @@ check_xml_refs() {
   return "$status"
 }
 
-toc_check() {
-  local toc=$ROOT/MLO.toc
-  if [[ ! -f "$toc" ]]; then
-    echo "TOC: MLO.toc not present, skipping."
-    return 0
-  fi
-
-  local status=0 line trimmed interface_ok=0 rel resolved
+check_one_toc() {
+  local toc=$1
+  local base origin status=0 line trimmed interface_ok=0 resolved
+  base=$(dirname "$toc")
+  origin=${toc#"$ROOT"/}
   SEEN_XML=()
   while IFS= read -r line || [[ -n "$line" ]]; do
     trimmed=$(trim "$line")
@@ -248,7 +245,7 @@ toc_check() {
       interface_ok=1
     fi
     [[ "$trimmed" == \#* ]] && continue
-    if ! resolved=$(resolve_exact "$ROOT" "$trimmed" "MLO.toc"); then
+    if ! resolved=$(resolve_exact "$base" "$trimmed" "$origin"); then
       status=1
       continue
     fi
@@ -258,11 +255,29 @@ toc_check() {
   done < "$toc"
 
   if [[ "$interface_ok" -ne 1 ]]; then
-    echo "MLO.toc must contain '## Interface: 30300'." >&2
+    echo "$origin must contain '## Interface: 30300'." >&2
     status=1
   fi
+  return "$status"
+}
+
+toc_check() {
+  local -a tocs=()
+  local toc status=0
+  while IFS= read -r -d '' toc; do
+    tocs+=("$toc")
+  done < <(find . -type f -name '*.toc' -not -path './.git/*' -print0)
+
+  if [[ ${#tocs[@]} -eq 0 ]]; then
+    echo "TOC: no .toc files found." >&2
+    return 1
+  fi
+
+  for toc in "${tocs[@]}"; do
+    check_one_toc "$toc" || status=1
+  done
   if [[ "$status" -eq 0 ]]; then
-    echo "TOC: ok."
+    echo "TOC: ok (${#tocs[@]} files)."
   else
     echo "TOC: failed." >&2
   fi

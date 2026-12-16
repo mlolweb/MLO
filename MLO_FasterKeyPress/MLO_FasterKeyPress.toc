@@ -1,0 +1,14 @@
+## Interface: 30300
+## Title: MLO Faster Key Press |cff606060- by Sorcher|r
+## Notes: Key press acceleration for MLO (LoadOnDemand).
+## Author: Sorcher @ Icecrown
+## Version: 1.0
+## Dependencies: MLO
+## LoadOnDemand: 1
+## OptionalDeps: ElvUI
+## X-Category: Utility
+
+Defaults.lua
+Engine.lua
+Editor.lua
+MLO_fasterkeypress.lua

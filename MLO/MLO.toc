@@ -1,0 +1,28 @@
+## Interface: 30300
+## Title: MLO |cff606060- by Sorcher|r
+## Notes: Modular feature hub: plugins and their settings in one modern window.
+## Author: Sorcher @ Icecrown
+## Version: 1.0
+## SavedVariables: MLODB
+## OptionalDeps: ElvUI
+## X-Category: Utility
+
+libs\embeds.xml
+
+core\Init.lua
+core\Util.lua
+core\Events.lua
+core\Timers.lua
+core\Plugins.lua
+core\Features.lua
+core\DB.lua
+core\Slash.lua
+
+ui\Theme.lua
+ui\Widgets.lua
+ui\Renderer.lua
+ui\Pages.lua
+ui\Window.lua
+ui\Minimap.lua
+
+MLO.lua

@@ -5,7 +5,7 @@ max_line_length = false
 codes = true
 
 exclude_files = {
-   "libs/**",
+   "**/libs/**",
    "dev/**",
 }
 

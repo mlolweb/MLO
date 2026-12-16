@@ -1,0 +1,610 @@
+-- MLO - ui/Renderer.lua: renders a settings schema into the content pane
+-- Created by Sorcher @ Icecrown
+local ADDON, ns = ...
+local MLO, U, T, W = ns.MLO, ns.Util, ns.Theme, ns.Widgets
+
+local R = {}
+ns.Renderer = R
+
+local C = T.colors
+local type, ipairs, max = type, ipairs, math.max
+
+local PAD, GAP, HALF_GAP, EXPAND_PAD = 18, 10, 16, 8
+local pane, child, container, header, tabBar
+local active = {}       -- { widget, entry }
+local hiddenState = {}  -- entry -> hidden at render
+local current           -- adapter being shown
+local token = 0
+local renderWidth = 0   -- content width the rows were built with
+local activeTabId = {}  -- adapter.id -> tab id (UI state only)
+local reloadBaseline = {} -- setting id -> value when first changed this session
+local reloadPending = {}  -- setting id -> true while differs from baseline
+local expandBgs = {}    -- pooled sidebar-colored expand backgrounds
+local scrollToExpand    -- expandParent key to scroll into view after next layout
+local pendingScrollEntry -- entry table to scroll to (first newly shown)
+local pendingEnsureKey  -- expandParent key retained across layout settle
+local pendingEnsureEntry -- entry retained across layout settle
+
+local function AdapterKey(adapter)
+	return adapter and (adapter.id or adapter.name) or "?"
+end
+
+local function EvalSettingsList(settings, adapter)
+	if type(settings) == "function" then
+		local ok, res = pcall(settings, adapter)
+		if not ok then
+			U.ErrorHandler(res)
+			return { { type = "description", label = "Settings failed to build. Check Bugsack / chat for the error." } }
+		end
+		if type(res) ~= "table" then
+			return { { type = "description", label = "Settings builder returned nothing." } }
+		end
+		return res
+	end
+	return settings or {}
+end
+
+local function ResolveSettings(adapter)
+	local tabs = adapter.settingsTabs
+	if type(tabs) == "table" and #tabs > 0 then
+		local key = AdapterKey(adapter)
+		local want = activeTabId[key]
+		local chosen = tabs[1]
+		for _, t in ipairs(tabs) do
+			if t.id == want then chosen = t; break end
+		end
+		if chosen and chosen.id then activeTabId[key] = chosen.id end
+		return EvalSettingsList(chosen and chosen.settings, adapter), tabs, chosen and chosen.id
+	end
+	return EvalSettingsList(adapter.settings, adapter), nil, nil
+end
+
+function R.GetActiveTabId(adapter)
+	adapter = adapter or current
+	if not adapter then return nil end
+	return activeTabId[AdapterKey(adapter)]
+end
+
+function R.SetActiveTabId(adapterOrId, tabId)
+	local key
+	if type(adapterOrId) == "table" then
+		key = AdapterKey(adapterOrId)
+	else
+		key = tostring(adapterOrId or "")
+	end
+	if key ~= "" and key ~= "?" then
+		activeTabId[key] = tabId
+	end
+end
+
+local function HideExpandBgs()
+	local i
+	for i = 1, #expandBgs do
+		expandBgs[i]:Hide()
+	end
+end
+
+-- Texture on the scroll child (not a Frame): parent textures always paint behind
+-- child frames, so expand bands cannot cover the setting rows.
+local function AcquireExpandBg(index)
+	local bg = expandBgs[index]
+	if not bg then
+		bg = child:CreateTexture(nil, "BACKGROUND")
+		bg:SetTexture(T.WHITE)
+		local c = C.sidebar
+		bg:SetVertexColor(c[1], c[2], c[3], c[4] or 1)
+		expandBgs[index] = bg
+	end
+	return bg
+end
+
+-- Scroll so topWidget is visible; if lastWidget is set, prefer keeping the whole band in view.
+local function EnsureWidgetsVisible(topWidget, lastWidget)
+	if not pane or not topWidget or not child then return end
+	pane:Update()
+	local cTop = child:GetTop()
+	local wTop = topWidget:GetTop()
+	local botW = lastWidget or topWidget
+	local wBot = botW:GetBottom()
+	if not cTop or not wTop or not wBot then return end
+	local sh = pane.scroll:GetHeight() or 0
+	local cur = pane:GetScroll() or 0
+	local topDist = cTop - wTop
+	local botDist = cTop - wBot
+	local newScroll = cur
+	if topDist - PAD < cur then
+		newScroll = topDist - PAD
+	elseif botDist + PAD > cur + sh then
+		newScroll = botDist + PAD - sh
+		if topDist - PAD < newScroll then
+			newScroll = topDist - PAD
+		end
+	end
+	if newScroll < 0 then newScroll = 0 end
+	pane:SetScroll(newScroll)
+end
+
+function R.Init(parentPane)
+	pane = parentPane
+	child = pane.child
+	header = {}
+	header.title = T.Text(child, 18, C.text)
+	header.title:SetWordWrap(false)
+	header.title:SetPoint("TOPLEFT", PAD, -PAD)
+	header.version = T.Text(child, 11, C.dim)
+	header.version:SetWordWrap(false)
+	header.version:SetPoint("BOTTOMLEFT", header.title, "BOTTOMRIGHT", 8, 2)
+	header.desc = T.Text(child, 12, C.dim)
+	header.desc:SetWordWrap(true)
+	header.desc:SetJustifyH("LEFT")
+	header.desc:SetPoint("TOPLEFT", header.title, "BOTTOMLEFT", 0, -6)
+	header.switch = W.CreateSwitch(child)
+	header.switch:SetPoint("TOPRIGHT", child, "TOPRIGHT", -PAD, -PAD - 2)
+	header.switch.onToggle = function(self, v)
+		if current and current.isPlugin then
+			if ns.Features and ns.Features.Get(current.id) then
+				ns.Features.SetEnabled(current.id, v)
+			elseif v then
+				current:Enable()
+			else
+				current:Disable()
+			end
+		end
+	end
+	header.switch:SetScript("OnEnter", function(self)
+		T.Tooltip(self, "Enabled", "Turn this feature on or off. Requires a UI reload to load or unload the addon.")
+	end)
+	header.switch:SetScript("OnLeave", T.HideTooltip)
+	header.alert = CreateFrame("Frame", nil, child)
+	header.alert:SetPoint("TOPLEFT", child, "TOPLEFT", PAD, -PAD)
+	header.alert:Hide()
+	T.Backdrop(header.alert, { 0.32, 0.20, 0.05, 0.96 }, { 0.62, 0.42, 0.08, 1 })
+	header.alert.icon = header.alert:CreateTexture(nil, "ARTWORK")
+	header.alert.icon:SetTexture("Interface\\DialogFrame\\UI-Dialog-Icon-AlertNew")
+	header.alert.icon:SetWidth(16)
+	header.alert.icon:SetHeight(16)
+	header.alert.icon:SetPoint("TOPLEFT", 8, -8)
+	header.alert.text = T.Text(header.alert, 12, { 1, 0.88, 0.45, 1 })
+	header.alert.text:SetPoint("TOPLEFT", 30, -8)
+	header.alert.text:SetJustifyH("LEFT")
+	header.alert.text:SetWordWrap(true)
+	header.line = T.Tex(child, "ARTWORK", C.line)
+	header.line:SetHeight(1)
+	tabBar = W.CreateTabBar(child)
+	tabBar:Hide()
+	tabBar.onSelect = function(id)
+		if not current then return end
+		activeTabId[AdapterKey(current)] = id
+		if ns.db and ns.db.global and ns.db.global.window then
+			ns.db.global.window.lastTab = id
+			ns.db.global.window.lastPage = current.id
+		end
+		R.Render(current, false)
+	end
+	container = CreateFrame("Frame", nil, child)
+	container:SetPoint("TOPLEFT", header.line, "BOTTOMLEFT", 0, -14)
+	container:SetWidth(1); container:SetHeight(1)
+end
+
+local function ContentWidth()
+	return max((pane.scroll:GetWidth() or 500) - PAD * 2, 200)
+end
+
+local function FullChildWidth()
+	return max(pane.scroll:GetWidth() or 500, 200)
+end
+
+local function ReleaseAll()
+	for i = #active, 1, -1 do
+		W.Release(active[i].widget)
+		active[i] = nil
+	end
+	for k in pairs(hiddenState) do hiddenState[k] = nil end
+	HideExpandBgs()
+end
+
+function R.Current() return current end
+
+local function PageTitle(a)
+	if a and a.id == "extrasettings" and ns.ExtraSettings and ns.ExtraSettings.RefreshDisplayName then
+		ns.ExtraSettings.RefreshDisplayName(a)
+		return a.pageTitle or a.name or ""
+	end
+	return a and (a.name or "") or ""
+end
+
+local FKP_ELVUI_WARN = "ElvUI detected: only enable this if the similar feature in ElvUI > Keybinds window is disabled."
+
+local function AlertHeight(width)
+	local show = current and current.id == "fasterkeypress"
+		and MLO.IsAddonEnabled and MLO.IsAddonEnabled("ElvUI")
+	if not show then
+		header.alert:Hide()
+		return 0
+	end
+	local textW = max(width - 46, 80)
+	header.alert:SetWidth(width)
+	header.alert.text:SetWidth(textW)
+	header.alert.text:SetText(FKP_ELVUI_WARN)
+	local th = header.alert.text:GetStringHeight() or 16
+	if th < 16 then th = 16 end
+	header.alert:SetHeight(th + 16)
+	header.alert:Show()
+	return th + 16 + 8
+end
+
+function R.UpdateHeader()
+	if not current then return end
+	local a = current
+	header.title:SetText(PageTitle(a))
+	local v = a.version and a.version ~= "" and ("v" .. a.version) or ""
+	if a.isPlugin then
+		local on = a:IsEnabled()
+		header.switch:SetChecked(on)
+		header.switch:Show()
+		if not on then v = v .. (v ~= "" and "  " or "") .. "|cffff6060disabled|r" end
+	else
+		header.switch:Hide()
+	end
+	header.version:SetText(v)
+end
+
+-- Positions the rows; safe to call again when text heights settle.
+function R.Layout()
+	if not current then return end
+	local width = ContentWidth()
+	local fullW = FullChildWidth()
+	local alertH = AlertHeight(width)
+	header.title:ClearAllPoints()
+	header.title:SetPoint("TOPLEFT", child, "TOPLEFT", PAD, -(PAD + alertH))
+	header.switch:ClearAllPoints()
+	header.switch:SetPoint("TOPRIGHT", child, "TOPRIGHT", -PAD, -(PAD + alertH + 2))
+	-- title auto-width (capped) so the version label sits right after the text, not at the far edge
+	header.title:SetWidth(0)
+	local tw = header.title:GetStringWidth() or 0
+	header.title:SetWidth(math.min(tw + 4, width - 160))
+	header.desc:SetWidth(width)
+	local dh = 0
+	if header.desc:GetText() and header.desc:GetText() ~= "" then
+		header.desc:Show()
+		dh = header.desc:GetHeight() + 6
+	else
+		header.desc:Hide()
+	end
+	local titleH = max(header.title:GetHeight() or 18, 18)
+	local tabH = 0
+	header.line:ClearAllPoints()
+	header.line:SetPoint("TOPLEFT", child, "TOPLEFT", PAD, -(PAD + alertH + titleH + dh + 10))
+	header.line:SetWidth(width)
+	if tabBar:IsShown() then
+		tabBar:ClearAllPoints()
+		tabBar:SetPoint("TOPLEFT", header.line, "BOTTOMLEFT", 0, -8)
+		tabH = 28 + 8
+	end
+	container:ClearAllPoints()
+	if tabBar:IsShown() then
+		container:SetPoint("TOPLEFT", tabBar, "BOTTOMLEFT", 0, -10)
+	else
+		container:SetPoint("TOPLEFT", header.line, "BOTTOMLEFT", 0, -14)
+	end
+	container:SetWidth(width)
+
+	local half = (width - HALF_GAP) / 2
+	local y, rowH, col = 0, 0, 0
+	local widgetY = {} -- index -> top y in container
+	local widgetH = {}
+	for i, rec in ipairs(active) do
+		local w, e = rec.widget, rec.entry
+		local isHalf = e.width == "half" and e.type ~= "header" and e.type ~= "description"
+		if isHalf and col == 1 then
+			w:ClearAllPoints()
+			w:SetPoint("TOPLEFT", container, "TOPLEFT", half + HALF_GAP, -y)
+			widgetY[i] = y
+			rowH = max(rowH, W.Measure(w))
+			widgetH[i] = rowH
+			col = 0
+			y = y + rowH + GAP
+			rowH = 0
+		else
+			if col == 1 then y = y + rowH + GAP; rowH = 0; col = 0 end
+			if e.type == "header" and i > 1 then y = y + 8 end
+			-- topPadding insets the row inside an expand band; bg top stays put (see groups).
+			local topPad = tonumber(e.topPadding) or 0
+			if topPad > 0 then y = y + topPad end
+			w:ClearAllPoints()
+			w:SetPoint("TOPLEFT", container, "TOPLEFT", 0, -y)
+			widgetY[i] = y
+			local h = W.Measure(w)
+			widgetH[i] = h
+			if isHalf then
+				col = 1
+				rowH = h
+			else
+				y = y + h + GAP
+			end
+		end
+	end
+	if col == 1 then y = y + rowH + GAP end
+	container:SetHeight(max(y, 1))
+
+	-- Expand groups: sidebar-coloured bands full scroll-child width (padding, not margin)
+	HideExpandBgs()
+	local groups, orderKeys = {}, {}
+	local i
+	for i, rec in ipairs(active) do
+		local key = rec.entry and rec.entry.expandParent
+		if key then
+			local e = rec.entry
+			local pad = tonumber(e.topPadding) or 0
+			local g = groups[key]
+			if not g then
+				-- Pad is inside the band: pull bg top up so it stays where it was without margin.
+				g = { first = i, last = i, top = (widgetY[i] or 0) - pad, bottom = (widgetY[i] or 0) + (widgetH[i] or 0) }
+				groups[key] = g
+				orderKeys[#orderKeys + 1] = key
+			else
+				g.last = i
+				local top = (widgetY[i] or 0) - pad
+				local bottom = (widgetY[i] or 0) + (widgetH[i] or 0)
+				if top < g.top then g.top = top end
+				if bottom > g.bottom then g.bottom = bottom end
+			end
+		end
+	end
+	local belowLine = (tabBar:IsShown() and (tabH + 10) or 14)
+	pane:SetContentHeight(PAD + titleH + dh + 10 + 1 + belowLine + y + PAD)
+	-- child width is final after SetContentHeight/Update
+	local childW = max(child:GetWidth() or fullW, fullW)
+
+	local bi = 0
+	for _, key in ipairs(orderKeys) do
+		local g = groups[key]
+		bi = bi + 1
+		local bg = AcquireExpandBg(bi)
+		local h = (g.bottom - g.top) + EXPAND_PAD * 2
+		local yOff = -(g.top - EXPAND_PAD)
+		bg:ClearAllPoints()
+		-- Full content width (inset is padding on the rows, not a gap beside the band)
+		bg:SetPoint("TOPLEFT", container, "TOPLEFT", -PAD, yOff)
+		bg:SetWidth(childW)
+		bg:SetHeight(max(h, 1))
+		bg:Show()
+	end
+
+	-- Remember expand/entry scroll targets (applied after layout settles in Render)
+	if scrollToExpand then
+		pendingEnsureKey = scrollToExpand
+		scrollToExpand = nil
+		pendingEnsureEntry = nil
+	elseif pendingScrollEntry then
+		pendingEnsureEntry = pendingScrollEntry
+		pendingScrollEntry = nil
+		pendingEnsureKey = nil
+	end
+end
+
+local function ApplyPendingEnsureVisible()
+	local firstW, lastW
+	if pendingEnsureKey then
+		local key = pendingEnsureKey
+		pendingEnsureKey = nil
+		for _, rec in ipairs(active) do
+			if rec.entry and rec.entry.expandParent == key then
+				if not firstW then firstW = rec.widget end
+				lastW = rec.widget
+			end
+		end
+	elseif pendingEnsureEntry then
+		local want = pendingEnsureEntry
+		pendingEnsureEntry = nil
+		for _, rec in ipairs(active) do
+			if rec.entry == want then
+				firstW, lastW = rec.widget, rec.widget
+				break
+			end
+		end
+	end
+	if firstW then
+		EnsureWidgetsVisible(firstW, lastW)
+		return true
+	end
+	return false
+end
+
+function R.Render(adapter, keepScroll)
+	if not pane or not adapter then return end
+	local scrollPos = keepScroll and pane:GetScroll() or 0
+	W.ClosePopup()
+	ReleaseAll()
+	current = adapter
+	token = token + 1
+	header.title:SetText(PageTitle(adapter))
+	header.desc:SetText(adapter.desc or "")
+	R.UpdateHeader()
+	local width = ContentWidth()
+	renderWidth = width
+	local half = (width - HALF_GAP) / 2
+	local settings, tabs, tabId = ResolveSettings(adapter)
+	if tabs then
+		-- rebuild tab bar without recursive onSelect during SetTabs
+		local prev = tabBar.onSelect
+		tabBar.onSelect = nil
+		tabBar:SetTabs(tabs, tabId)
+		tabBar.onSelect = prev
+		tabBar:Show()
+	else
+		tabBar:HideTabs()
+		tabBar:Hide()
+	end
+	for _, e in ipairs(settings) do
+		if type(e) == "table" then
+			local hidden = U.Eval(e.hidden, adapter) and true or false
+			hiddenState[e] = hidden
+			if not hidden then
+				local kind = e.type
+				if W.Types[kind] then
+					local isHalf = e.width == "half" and kind ~= "header" and kind ~= "description" and kind ~= "custom"
+					local w = W.Acquire(kind, container, e, adapter, isHalf and half or width)
+					W.Refresh(w)
+					active[#active + 1] = { widget = w, entry = e }
+				else
+					U.ErrorHandler("MLO: unknown settings type '" .. tostring(kind) .. "' in " .. tostring(adapter.id))
+				end
+			end
+		end
+	end
+	if #settings == 0 then
+		local e = { type = "description", label = "This plugin has no settings." }
+		local w = W.Acquire("description", container, e, adapter, width)
+		active[#active + 1] = { widget = w, entry = e }
+	end
+	R.Layout()
+	local wantEnsure = pendingEnsureKey or pendingEnsureEntry
+	if not wantEnsure then
+		pane:SetScroll(scrollPos)
+	end
+	-- font metrics can settle a frame later in 3.3.5: lay out once more
+	local my = token
+	MLO:After(0, function()
+		if my ~= token or current ~= adapter then return end
+		-- 3.3.5 may report a 0 width before the first frame: rebuild rows at the real width
+		if math.abs(ContentWidth() - renderWidth) > 1 then
+			R.Render(adapter, not wantEnsure)
+			return
+		end
+		R.Layout()
+		if wantEnsure then
+			ApplyPendingEnsureVisible()
+		else
+			pane:SetScroll(scrollPos)
+		end
+	end)
+end
+
+-- Re-evaluate values and disabled states; re-render if a hidden() result changed.
+function R.RefreshStates()
+	if not current then return end
+	R.UpdateHeader()
+	local changed = false
+	local revealParent, revealEntry
+	for e, wasHidden in pairs(hiddenState) do
+		local nowHidden = U.Eval(e.hidden, current) and true or false
+		if nowHidden ~= wasHidden then
+			changed = true
+			if wasHidden and not nowHidden then
+				if e.expandParent then
+					revealParent = e.expandParent
+				end
+				if not revealEntry then revealEntry = e end
+			end
+		end
+	end
+	if changed then
+		if revealParent then
+			scrollToExpand = revealParent
+		elseif revealEntry then
+			pendingScrollEntry = revealEntry
+		end
+		local a, my = current, token
+		MLO:After(0, function() if my == token and current == a then R.Render(a, true) end end)
+		return
+	end
+	for _, rec in ipairs(active) do W.Refresh(rec.widget) end
+end
+
+function R.Rerender()
+	if current then R.Render(current, true) end
+end
+
+local function ReloadId(adapter, entry)
+	if not adapter or not entry then return nil end
+	if entry.key then
+		return tostring(adapter.id) .. ":" .. tostring(entry.key)
+	end
+	-- Schema entries without key (get/set closures): identity of the entry table.
+	return tostring(adapter.id) .. ":" .. tostring(entry)
+end
+
+-- Treat nil/false the same for toggle-style values.
+local function ValuesMatch(a, b)
+	if a == b then return true end
+	if type(a) == "boolean" or type(b) == "boolean" or a == nil or b == nil then
+		return (a and true or false) == (b and true or false)
+	end
+	return false
+end
+
+local function SyncReloadBanner()
+	ns.needsReload = next(reloadPending) ~= nil
+	if ns.Window and ns.Window.UpdateReloadBanner then
+		ns.Window.UpdateReloadBanner()
+	elseif ns.Window and ns.needsReload then
+		ns.Window.ShowReloadBanner()
+	end
+end
+
+-- prev = value before this change (from Widgets.SetValue). Reverting to the
+-- session baseline clears that setting from the reload banner.
+function R.OnValueSet(entry, adapter, prev)
+	if entry and entry.requiresReload then
+		adapter = adapter or current
+		local id = ReloadId(adapter, entry)
+		if id then
+			local cur
+			if type(entry.get) == "function" then
+				cur = U.Eval(entry.get, adapter, entry)
+			elseif entry.key and adapter and type(adapter.Get) == "function" then
+				cur = adapter:Get(entry.key)
+			else
+				cur = nil
+			end
+			if reloadBaseline[id] == nil then
+				reloadBaseline[id] = prev
+			end
+			if ValuesMatch(cur, reloadBaseline[id]) then
+				reloadPending[id] = nil
+			else
+				reloadPending[id] = true
+			end
+			SyncReloadBanner()
+		elseif ns.Window then
+			ns.Window.ShowReloadBanner()
+		else
+			ns.needsReload = true
+		end
+	end
+	R.RefreshStates()
+end
+
+-- Feature enable/disable: same baseline/revert rules as requiresReload settings.
+function R.OnPluginEnabledSet(pluginId, prev, cur)
+	if type(pluginId) ~= "string" or pluginId == "" then return end
+	local id = "plugin:" .. pluginId .. ":enabled"
+	prev = prev and true or false
+	cur = cur and true or false
+	if reloadBaseline[id] == nil then
+		reloadBaseline[id] = prev
+	end
+	if ValuesMatch(cur, reloadBaseline[id]) then
+		reloadPending[id] = nil
+	else
+		reloadPending[id] = true
+	end
+	SyncReloadBanner()
+end
+
+function R.ClearReloadPending()
+	for k in pairs(reloadBaseline) do reloadBaseline[k] = nil end
+	for k in pairs(reloadPending) do reloadPending[k] = nil end
+	ns.needsReload = false
+	if ns.Window and ns.Window.UpdateReloadBanner then
+		ns.Window.UpdateReloadBanner()
+	end
+end
+
+function R.Clear()
+	ReleaseAll()
+	if tabBar then tabBar:HideTabs(); tabBar:Hide() end
+	current = nil
+	token = token + 1
+end

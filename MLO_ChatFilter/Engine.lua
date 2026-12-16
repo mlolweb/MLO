@@ -1,0 +1,1344 @@
+-- MLO Chat Filter - filter engine (normalize, parse, evaluate, log, import/export)
+-- Ported from ChatFilterX for WoW 3.3.5a (Lua 5.1).
+-- Created by Sorcher @ Icecrown
+local ADDON = ...
+local MLO = _G.MLO
+local ns = MLO and MLO.GetNamespace and MLO.GetNamespace()
+if not ns then return end
+local CF = ns.ChatFilter or {}
+ns.ChatFilter = CF
+
+local find, gsub, lower, sub, match, gmatch, format = string.find, string.gsub, string.lower, string.sub, string.match, string.gmatch, string.format
+local tconcat, tremove = table.concat, table.remove
+local floor = math.floor
+
+local plugin
+local running = false
+local filtersRegistered = false
+
+local spamlist = {}
+local channels = {}
+local recent = {}
+local lastSweep = 0
+local log = {}
+local logPos = 0
+local stats = { global = 0, buttons = {}, throttle = 0, faction = 0, ignore = 0, language = 0, total = 0 }
+local trusted = {}
+local trustedDirty = true
+local trustedBuilt = nil
+local TRUST_DEBOUNCE = 5
+local playerName = ""
+local playerLang = ""
+local enemyLang
+local inDalaran = false
+local uidCounter = 0
+
+local NEVER_EVENTS = {
+	CHAT_MSG_GUILD = true, CHAT_MSG_OFFICER = true,
+	CHAT_MSG_PARTY = true, CHAT_MSG_PARTY_LEADER = true,
+	CHAT_MSG_RAID = true, CHAT_MSG_RAID_LEADER = true, CHAT_MSG_RAID_WARNING = true,
+	CHAT_MSG_BATTLEGROUND = true, CHAT_MSG_BATTLEGROUND_LEADER = true,
+	CHAT_MSG_WHISPER_INFORM = true,
+}
+local FILTER_EVENTS = { "CHAT_MSG_CHANNEL", "CHAT_MSG_SAY", "CHAT_MSG_YELL", "CHAT_MSG_EMOTE", "CHAT_MSG_TEXT_EMOTE", "CHAT_MSG_WHISPER" }
+
+local GROUP_NAMES = {
+	party = true, ["party leader"] = true, raid = true, ["raid leader"] = true,
+	["raid warning"] = true, guild = true, officer = true,
+}
+
+local ALLIANCE_LANG = { common = true, darnassian = true, dwarvish = true, gnomish = true, draenei = true }
+local HORDE_LANG = { orcish = true, gutterspeak = true, taurahe = true, troll = true, thalassian = true }
+enemyLang = HORDE_LANG
+
+local RAID_ICONS = {
+	star = true, circle = true, diamond = true, triangle = true, moon = true,
+	square = true, cross = true, x = true, skull = true,
+}
+
+local LEET = { ["0"] = "o", ["1"] = "i", ["3"] = "e", ["4"] = "a", ["5"] = "s" }
+local SYMBOLS = { ["@"] = "a", ["$"] = "s" }
+local CYRILLIC = {
+	["\208\176"] = "a", ["\208\181"] = "e", ["\208\190"] = "o", ["\209\128"] = "p",
+	["\209\129"] = "c", ["\209\131"] = "y", ["\209\133"] = "x", ["\209\150"] = "i",
+	["\208\144"] = "a", ["\208\146"] = "b", ["\208\149"] = "e", ["\208\154"] = "k",
+	["\208\156"] = "m", ["\208\157"] = "h", ["\208\158"] = "o", ["\208\160"] = "p",
+	["\208\161"] = "c", ["\208\162"] = "t", ["\208\165"] = "x", ["\208\134"] = "i",
+}
+
+local function DB()
+	return plugin and plugin.db
+end
+
+local function Cfg(key, fallback)
+	local db = DB()
+	if db and db[key] ~= nil then return db[key] end
+	return fallback
+end
+
+local function Trim(s)
+	s = tostring(s or "")
+	s = gsub(s, "^%s+", "")
+	s = gsub(s, "%s+$", "")
+	return s
+end
+CF.Trim = Trim
+
+local function Esc(s)
+	return (gsub(tostring(s or ""), "|", "||"))
+end
+CF.Esc = Esc
+
+local function NewUid()
+	uidCounter = uidCounter + 1
+	return uidCounter
+end
+
+local function Now()
+	return GetTime and GetTime() or 0
+end
+
+local function NameKey(name)
+	if type(name) ~= "string" or name == "" then return nil end
+	name = gsub(name, "%-.*$", "")
+	return lower(name)
+end
+
+---------------------------------------------------------------------------
+-- Normalization
+---------------------------------------------------------------------------
+local function IconSpace(word)
+	local w = lower(word)
+	if RAID_ICONS[w] or find(w, "^rt[1-8]$") then return " " end
+end
+
+local function IconJoin(word)
+	local w = lower(word)
+	if RAID_ICONS[w] or find(w, "^rt[1-8]$") then return "" end
+end
+
+local function StripCodes(s, join)
+	s = gsub(s, "|c%x%x%x%x%x%x%x%x", "")
+	s = gsub(s, "|r", "")
+	s = gsub(s, "|H.-|h(.-)|h", "%1")
+	s = gsub(s, "|T.-|t", "")
+	s = gsub(s, "{(%w+)}", join and IconJoin or IconSpace)
+	return s
+end
+
+local function Clean(msg)
+	local s = lower(StripCodes(tostring(msg or "")))
+	s = gsub(s, "%s+", " ")
+	return Trim(s)
+end
+
+local function LeetToken(tok)
+	if not find(tok, "%a") or not find(tok, "[01345]") then return tok end
+	local out, n, i = {}, #tok, 1
+	while i <= n do
+		local c = sub(tok, i, i)
+		if find(c, "[01345]") then
+			local j = i
+			while j < n and find(sub(tok, j + 1, j + 1), "[01345]") do j = j + 1 end
+			local before = i > 1 and sub(tok, i - 1, i - 1) or ""
+			local after = j < n and sub(tok, j + 1, j + 1) or ""
+			if find(before, "^%a$") and find(after, "^%a$") then
+				for k = i, j do out[#out + 1] = LEET[sub(tok, k, k)] end
+			else
+				out[#out + 1] = sub(tok, i, j)
+			end
+			i = j + 1
+		else
+			out[#out + 1] = c
+			i = i + 1
+		end
+	end
+	return tconcat(out)
+end
+
+local function MergeSpaced(s)
+	local toks, seps = {}, {}
+	for sep, tok in gmatch(s, "(%s*)(%S+)") do
+		toks[#toks + 1] = tok
+		seps[#seps + 1] = sep
+	end
+	local out = {}
+	local i, n = 1, #toks
+	while i <= n do
+		if #toks[i] == 1 then
+			local j = i
+			while j < n and #toks[j + 1] == 1 and seps[j + 1] == " " do j = j + 1 end
+			if j - i + 1 >= 3 then
+				out[#out + 1] = tconcat(toks, "", i, j)
+			else
+				for k = i, j do out[#out + 1] = toks[k] end
+			end
+			i = j + 1
+		else
+			out[#out + 1] = toks[i]
+			i = i + 1
+		end
+	end
+	return tconcat(out, " ")
+end
+
+local function FoldRepeats(s)
+	local n
+	repeat
+		s, n = gsub(s, "(%a)%1%1", "%1%1")
+	until n == 0
+	return s
+end
+
+local function Normalize(msg)
+	local s = StripCodes(tostring(msg or ""), true)
+	s = gsub(s, "[\208\209][\128-\191]", CYRILLIC)
+	s = lower(s)
+	s = gsub(s, "[@%$]", SYMBOLS)
+	s = gsub(s, "[%.%-_%*'`~]", "")
+	s = gsub(s, "%p", " ")
+	s = MergeSpaced(s)
+	s = gsub(s, "%S+", LeetToken)
+	s = FoldRepeats(s)
+	s = gsub(s, "%s+", " ")
+	return Trim(s)
+end
+
+local function DupKey(norm, clean)
+	local key = gsub(norm, "[^%w\128-\255]", "")
+	if key == "" then key = gsub(clean, "%s", "") end
+	return key
+end
+
+CF.Clean = Clean
+CF.Normalize = Normalize
+
+---------------------------------------------------------------------------
+-- Rule parsing
+---------------------------------------------------------------------------
+local function WordPattern(s)
+	local esc = gsub(s, "[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0")
+	local first, last = sub(s, 1, 1), sub(s, -1)
+	local pre, post = "", ""
+	if find(first, "%a") then pre = "%f[%a]"
+	elseif find(first, "%d") then pre = "%f[%d]" end
+	if find(last, "%a") then post = "%f[%A]"
+	elseif find(last, "%d") then post = "%f[%D]" end
+	return pre .. esc .. post
+end
+
+local function CompileAlt(alt)
+	alt = Trim(alt)
+	local whole = false
+	if sub(alt, 1, 1) == "=" then
+		whole = true
+		alt = Trim(sub(alt, 2))
+	end
+	local quoted = match(alt, '^"(.*)"$')
+	if quoted then
+		whole = true
+		alt = Trim(quoted)
+	end
+	alt = lower(alt)
+	if alt == "" then return nil end
+	if not whole and #alt <= 3 and find(alt, "^%w+$") then whole = true end
+	local norm = Normalize(alt)
+	local a = { raw = alt, norm = norm, whole = whole }
+	if whole then
+		a.rawPat = WordPattern(alt)
+		if norm ~= "" then a.normPat = WordPattern(norm) end
+	end
+	return a
+end
+
+local function Parse(text)
+	local list = {}
+	text = gsub(tostring(text or ""), "||", "|")
+	text = gsub(text, "[\r\n]+", ",")
+	for entry in gmatch(text, "[^,]+") do
+		local label = Trim(entry)
+		local terms = {}
+		local positives = 0
+		for termText in gmatch(label, "[^+]+") do
+			termText = Trim(termText)
+			local neg = false
+			if sub(termText, 1, 1) == "!" then
+				neg = true
+				termText = sub(termText, 2)
+			end
+			local alts = {}
+			for altText in gmatch(termText, "[^|]+") do
+				local a = CompileAlt(altText)
+				if a then alts[#alts + 1] = a end
+			end
+			if #alts > 0 then
+				terms[#terms + 1] = { neg = neg, alts = alts }
+				if not neg then positives = positives + 1 end
+			end
+		end
+		if positives > 0 then
+			list[#list + 1] = { label = label, terms = terms }
+		end
+	end
+	return list
+end
+CF.Parse = Parse
+
+local function AltHit(a, hay, norm)
+	if a.whole then
+		if find(hay, a.rawPat) then return true end
+		return a.normPat ~= nil and find(norm, a.normPat) ~= nil
+	end
+	if find(hay, a.raw, 1, true) then return true end
+	return a.norm ~= "" and find(norm, a.norm, 1, true) ~= nil
+end
+
+local function RuleHit(rule, hay, norm)
+	local terms = rule.terms
+	for i = 1, #terms do
+		local t = terms[i]
+		local hit = false
+		for j = 1, #t.alts do
+			if AltHit(t.alts[j], hay, norm) then hit = true break end
+		end
+		if hit == t.neg then return false end
+	end
+	return true
+end
+
+local function FirstHit(rules, hay, norm)
+	for i = 1, #rules do
+		if RuleHit(rules[i], hay, norm) then return rules[i].label end
+	end
+	return nil
+end
+
+---------------------------------------------------------------------------
+-- Whitelist / place / scope
+---------------------------------------------------------------------------
+local function AddTrusted(t, name)
+	local key = NameKey(name)
+	if key then t[key] = true end
+end
+
+local function RebuildTrusted()
+	local t = {}
+	local waiting = false
+	if GetNumFriends and GetFriendInfo then
+		for i = 1, (GetNumFriends() or 0) do AddTrusted(t, (GetFriendInfo(i))) end
+	end
+	if IsInGuild and IsInGuild() and GetNumGuildMembers and GetGuildRosterInfo then
+		local count = GetNumGuildMembers(true) or 0
+		if count == 0 then waiting = true end
+		for i = 1, count do AddTrusted(t, (GetGuildRosterInfo(i))) end
+	end
+	if GetNumPartyMembers then
+		for i = 1, (GetNumPartyMembers() or 0) do AddTrusted(t, (UnitName("party" .. i))) end
+	end
+	if GetNumRaidMembers then
+		for i = 1, (GetNumRaidMembers() or 0) do AddTrusted(t, (UnitName("raid" .. i))) end
+	end
+	trusted = t
+	trustedDirty = waiting
+	trustedBuilt = Now()
+end
+
+local function IsTrusted(name)
+	local key = NameKey(name)
+	if not key then return false end
+	if trustedDirty then
+		local now = Now()
+		if trustedBuilt == nil or now - trustedBuilt >= TRUST_DEBOUNCE then
+			RebuildTrusted()
+		end
+	end
+	return trusted[key] == true
+end
+
+local function IsSelf(name)
+	if playerName == "" and UnitName then
+		playerName = lower(UnitName("player") or "")
+	end
+	local key = NameKey(name)
+	return key ~= nil and key == playerName
+end
+
+local function RefreshPlace()
+	if UnitFactionGroup and UnitFactionGroup("player") == "Horde" then
+		enemyLang = ALLIANCE_LANG
+	else
+		enemyLang = HORDE_LANG
+	end
+	if GetDefaultLanguage then
+		playerLang = lower(GetDefaultLanguage("player") or "")
+	end
+	inDalaran = GetRealZoneText and GetRealZoneText() == "Dalaran" or false
+end
+
+local function OppositeFaction(language)
+	if not Cfg("hideOpposite", false) or not inDalaran then return false end
+	local lang = lower(language or "")
+	return lang ~= "" and lang ~= playerLang and enemyLang[lang] == true
+end
+
+local function GroupChannelName(text)
+	if type(text) ~= "string" then return false end
+	local name = lower(Trim(text))
+	name = gsub(name, "^%d+%.%s*", "")
+	return GROUP_NAMES[name] == true
+end
+
+local function MessageScope(event, channelLine, channelName)
+	if event == "CHAT_MSG_WHISPER" then return "WHISPER" end
+	if event ~= "CHAT_MSG_CHANNEL" then return "SAY" end
+	local name = lower(Trim(channelName ~= nil and channelName ~= "" and channelName or channelLine or ""))
+	name = gsub(name, "^%d+%.%s*", "")
+	if find(name, "^trade") then return "TRADE"
+	elseif find(name, "^general") then return "GENERAL"
+	elseif find(name, "^global") or find(name, "^world") then return "GLOBAL" end
+	return "OTHER"
+end
+
+local function ScopeCovers(scope, msgScope)
+	return scope == "ALL" or scope == msgScope
+end
+
+---------------------------------------------------------------------------
+-- Account-wide soft-ignore (silent; beyond Blizzard ignore list)
+---------------------------------------------------------------------------
+local function SoftIgnoreTable()
+	if not ns.db or not ns.db.global then return nil end
+	local g = ns.db.global.chatfilter
+	if type(g) ~= "table" then
+		ns.db.global.chatfilter = { softIgnore = {} }
+		g = ns.db.global.chatfilter
+	end
+	if type(g.softIgnore) ~= "table" then
+		g.softIgnore = {}
+	end
+	return g.softIgnore
+end
+
+local function IsSoftIgnored(author)
+	local key = NameKey(author)
+	if not key then return false end
+	local t = SoftIgnoreTable()
+	return t and t[key] ~= nil
+end
+
+function CF.GetSoftIgnoreList()
+	local t = SoftIgnoreTable()
+	local out = {}
+	if not t then return out end
+	for key, display in pairs(t) do
+		out[#out + 1] = type(display) == "string" and display ~= "" and display or key
+	end
+	table.sort(out, function(a, b) return lower(a) < lower(b) end)
+	return out
+end
+
+function CF.AddSoftIgnore(name)
+	name = Trim(name)
+	name = gsub(name, "^|c%x%x%x%x%x%x%x%x", "")
+	name = gsub(name, "|r$", "")
+	name = gsub(name, "%-.*$", "")
+	local key = NameKey(name)
+	if not key then return false, "Enter a character name." end
+	local t = SoftIgnoreTable()
+	if not t then return false, "Not ready." end
+	local display = Trim(name)
+	if display == "" then display = key end
+	t[key] = display
+	return true, display
+end
+
+function CF.RemoveSoftIgnore(name)
+	local key = NameKey(name)
+	if not key then return false end
+	local t = SoftIgnoreTable()
+	if not t or t[key] == nil then return false end
+	t[key] = nil
+	return true
+end
+
+function CF.IsSoftIgnored(name)
+	return IsSoftIgnored(name)
+end
+
+---------------------------------------------------------------------------
+-- Language detection (Russian Cyrillic / Latin America Spanish+Portuguese)
+--
+-- Russian: count real Cyrillic letters (UTF-8 U+0400–04FF). Need enough
+-- letters that a single pasted glyph cannot false-trigger.
+--
+-- Latin: Spanish/Portuguese cannot be told from English by script alone.
+-- Score = strong markers (ñ ¿ ¡ ã õ ç) + weak accents (áéíóú…) + weighted
+-- chat lexicon. Threshold avoids "group/dps/level" English false hits.
+---------------------------------------------------------------------------
+local RU_MIN_LETTERS = 3
+local RU_MIN_RATIO = 0.35 -- of letters that are Cyrillic, when mixed
+local LATAM_SCORE_NEED = 4
+
+local function StripChatCodes(s)
+	s = tostring(s or "")
+	s = gsub(s, "|c%x%x%x%x%x%x%x%x", "")
+	s = gsub(s, "|r", "")
+	s = gsub(s, "|H.-|h%[(.-)%]|h", " %1 ")
+	s = gsub(s, "|T.-|t", "")
+	s = gsub(s, "|n", " ")
+	return s
+end
+
+-- Walk UTF-8; classify letters. Returns cyrCount, latinCount, strongLatAm, weakAccent.
+local function ScanScripts(s)
+	local cyr, latin, strong, weak = 0, 0, 0, 0
+	local i, n = 1, #s
+	while i <= n do
+		local b = string.byte(s, i)
+		if not b then break end
+		if b < 0x80 then
+			-- ASCII letter
+			if (b >= 65 and b <= 90) or (b >= 97 and b <= 122) then
+				latin = latin + 1
+			end
+			i = i + 1
+		elseif b < 0xE0 then
+			local b2 = string.byte(s, i + 1) or 0
+			if b >= 0xD0 and b <= 0xD3 and b2 >= 0x80 and b2 <= 0xBF then
+				-- Cyrillic (and a little extended). Exclude combining-only edge cases.
+				cyr = cyr + 1
+			elseif b == 0xC2 then
+				-- ¡ ¿
+				if b2 == 0xA1 or b2 == 0xBF then strong = strong + 1 end
+			elseif b == 0xC3 and b2 >= 0x80 and b2 <= 0xBF then
+				-- Latin-1 Supplement accented letters
+				-- Strong LatAm-only-ish: ñÑ ãÃ õÕ çÇ
+				if b2 == 0xB1 or b2 == 0x91
+					or b2 == 0xA3 or b2 == 0x83
+					or b2 == 0xB5 or b2 == 0x95
+					or b2 == 0xA7 or b2 == 0x87 then
+					strong = strong + 1
+					latin = latin + 1
+				else
+					-- áéíóúü and friends — common in ES/PT, also in FR/DE
+					weak = weak + 1
+					latin = latin + 1
+				end
+			end
+			i = i + 2
+		elseif b < 0xF0 then
+			i = i + 3
+		else
+			i = i + 4
+		end
+	end
+	return cyr, latin, strong, weak
+end
+
+local function FoldLatAm(s)
+	s = lower(s)
+	s = gsub(s, "\195[\128-\191]", function(ch)
+		local b2 = string.byte(ch, 2)
+		local map = {
+			[0xA1] = "a", [0x81] = "a", [0xA0] = "a", [0x80] = "a",
+			[0xA2] = "a", [0x82] = "a", [0xA3] = "a", [0x83] = "a",
+			[0xA9] = "e", [0x89] = "e", [0xA8] = "e", [0x88] = "e",
+			[0xAA] = "e", [0x8A] = "e",
+			[0xAD] = "i", [0x8D] = "i", [0xAC] = "i", [0x8C] = "i",
+			[0xAE] = "i", [0x8E] = "i",
+			[0xB3] = "o", [0x93] = "o", [0xB2] = "o", [0x92] = "o",
+			[0xB4] = "o", [0x94] = "o", [0xB5] = "o", [0x95] = "o",
+			[0xBA] = "u", [0x9A] = "u", [0xB9] = "u", [0x99] = "u",
+			[0xBB] = "u", [0x9B] = "u", [0xBC] = "u", [0x9C] = "u",
+			[0xB1] = "n", [0x91] = "n",
+			[0xA7] = "c", [0x87] = "c",
+		}
+		return map[b2] or " "
+	end)
+	s = gsub(s, "\194[\161\191]", " ")
+	return s
+end
+
+-- Weighted lexicon (ASCII-folded). Avoid English-shared tokens (dps, tank, heal…).
+-- 3 = very strong ES/PT chat, 2 = strong, 1 = supportive (needs company).
+local LATAM_WEIGHT = {
+	hola = 3, buenas = 2, saluda = 2, saludos = 2, amistad = 2,
+	busco = 3, buscando = 3, necesito = 3, alguien = 3, quien = 2,
+	donde = 2, cuando = 2, tambien = 2, gracias = 3, porfa = 3, porfis = 2,
+	favor = 1, ayuda = 2, rapido = 1, urgente = 1,
+	tengo = 2, vendo = 2, vende = 2, compro = 2, compra = 1,
+	maestro = 2, hermana = 2, hermano = 2, hermandad = 3,
+	grupo = 2, nivel = 1, guilde = 2, guilda = 2, recluta = 3, reclutando = 3,
+	tanke = 2, tanque = 2, sanador = 2, sanadores = 2, dpsero = 2, dpsera = 2,
+	hardmode = 1, hermode = 1, -- often paired with ES words on Icecrown
+	-- Portuguese
+	procuro = 3, obrigado = 3, obrigada = 3, alguem = 3, voces = 2, voce = 2,
+	quero = 2, tenho = 2, preciso = 3, aqui = 1, agora = 1,
+	-- Common Icecrown LatAm LFG / guild spam stems
+	latam = 2, latina = 2, latino = 2, espanol = 3, spanish = 1,
+	brasileiro = 3, brasil = 2, argentina = 2, mexico = 1, chile = 1,
+}
+
+local function LatAmWordScore(folded)
+	local score, hits = 0, 0
+	local seen = {}
+	for word in gmatch(folded, "[%a][%a]+") do -- min 2 letters
+		local w = LATAM_WEIGHT[word]
+		if w and not seen[word] then
+			seen[word] = true
+			score = score + w
+			hits = hits + 1
+			if score >= LATAM_SCORE_NEED then return score, hits end
+		end
+	end
+	return score, hits
+end
+
+local function IsRussianText(msg)
+	local raw = StripChatCodes(msg)
+	local cyr, latin = ScanScripts(raw)
+	if cyr < RU_MIN_LETTERS then return false end
+	local letters = cyr + latin
+	if letters <= 0 then return false end
+	-- Mostly Cyrillic, or enough Cyrillic letters in a long mixed line.
+	if cyr >= 8 then return true end
+	return (cyr / letters) >= RU_MIN_RATIO
+end
+
+local function IsLatinAmericaText(msg)
+	local raw = StripChatCodes(msg)
+	-- If the line is clearly Russian, do not also tag it Latin.
+	local cyr, latin, strong, weak = ScanScripts(raw)
+	if cyr >= RU_MIN_LETTERS and (latin == 0 or (cyr / (cyr + latin)) >= RU_MIN_RATIO) then
+		return false
+	end
+	local score = strong * 4 + weak
+	if score >= LATAM_SCORE_NEED then return true end
+	local wordScore = LatAmWordScore(FoldLatAm(raw))
+	score = score + wordScore
+	-- One strong marker (ñ/¿) + any lexicon hit is enough.
+	if strong >= 1 and wordScore >= 1 then return true end
+	return score >= LATAM_SCORE_NEED
+end
+
+-- Fine-grained channel key for language filters (never party/raid/guild).
+local function LanguageChannelKey(event, channelLine, channelName)
+	if event == "CHAT_MSG_WHISPER" then return "WHISPER" end
+	if event == "CHAT_MSG_SAY" then return "SAY" end
+	if event == "CHAT_MSG_YELL" then return "YELL" end
+	if event == "CHAT_MSG_EMOTE" or event == "CHAT_MSG_TEXT_EMOTE" then return "EMOTE" end
+	if event ~= "CHAT_MSG_CHANNEL" then return nil end
+	local name = lower(Trim(channelName ~= nil and channelName ~= "" and channelName or channelLine or ""))
+	name = gsub(name, "^%d+%.%s*", "")
+	if find(name, "^trade") then return "TRADE" end
+	if find(name, "^general") then return "GENERAL" end
+	if find(name, "^localdefense") or find(name, "^localdefence")
+		or find(name, "^local%s*defense") or find(name, "^local%s*defence")
+		or find(name, "^worlddefense") or find(name, "^worlddefence") then
+		return "LOCALDEFENSE"
+	end
+	if find(name, "^global") or find(name, "^world%s*$") or find(name, "^world%s+")
+		or name == "world" then
+		return "GLOBAL"
+	end
+	return "OTHER"
+end
+
+local function LanguageChannelEnabled(prefix, channelKey)
+	if not channelKey then return false end
+	local defOn = CF.LANG_CHANNEL_DEFAULT_ON and CF.LANG_CHANNEL_DEFAULT_ON[channelKey]
+	local key = prefix .. "_" .. channelKey
+	local v = Cfg(key, defOn)
+	return v and true or false
+end
+
+local function LanguageBlocked(event, msg, channelLine, channelName)
+	local channelKey = LanguageChannelKey(event, channelLine, channelName)
+	if not channelKey then return false end
+
+	-- Prefer Russian when both could match (Cyrillic wins).
+	if Cfg("langRussian", false) and LanguageChannelEnabled("langRussian", channelKey) then
+		if IsRussianText(msg) then
+			return true, "Russian"
+		end
+	end
+	if Cfg("langLatin", false) and LanguageChannelEnabled("langLatin", channelKey) then
+		if IsLatinAmericaText(msg) then
+			return true, "Latin"
+		end
+	end
+	return false
+end
+
+CF.IsRussianText = IsRussianText
+CF.IsLatinAmericaText = IsLatinAmericaText
+CF.LanguageChannelKey = LanguageChannelKey
+
+---------------------------------------------------------------------------
+-- Duplicate throttle
+---------------------------------------------------------------------------
+local function Sweep(now)
+	local window = Cfg("throttleWindow", CF.DEFAULT_WINDOW)
+	for k, t in pairs(recent) do
+		if now - t >= window then recent[k] = nil end
+	end
+	lastSweep = now
+end
+
+local function MaybeSweep(now)
+	if now - lastSweep >= 30 then Sweep(now) end
+end
+
+local function ThrottleKey(dupKey, author)
+	return (NameKey(author) or "?") .. "\31" .. dupKey
+end
+
+local function TooShortToThrottle(dupKey, clean)
+	if #dupKey <= 3 then return true end
+	return not find(clean, " ", 1, true) and #dupKey <= 6
+end
+
+---------------------------------------------------------------------------
+-- Evaluate / chat filter
+---------------------------------------------------------------------------
+local function Evaluate(event, msg, author, language, channelLine, channelName, dry, flags)
+	if NEVER_EVENTS[event] or type(msg) ~= "string" or msg == "" then
+		return false, "always allowed channel"
+	end
+	if not running then
+		return false, "filters are turned off"
+	end
+	if flags == "GM" or flags == "DEV" then
+		return false, "GM / developer message"
+	end
+	if IsSelf(author) then
+		return false, "your own message"
+	end
+	-- Soft-ignore wins over whitelist (explicit account-wide mute).
+	if IsSoftIgnored(author) then
+		return true, "soft-ignore", "ignore"
+	end
+	if Cfg("whitelist", true) and IsTrusted(author) then
+		return false, "friend / guild / group member"
+	end
+	if OppositeFaction(language) then
+		return true, "opposite faction (Dalaran)", "faction"
+	end
+	local langHit, langName = LanguageBlocked(event, msg, channelLine, channelName)
+	if langHit then
+		return true, "language (" .. langName .. ")", "language"
+	end
+	local now = Now()
+	local clean = Clean(msg)
+	local norm = Normalize(msg)
+	local dupKey = DupKey(norm, clean)
+	local isWhisper = event == "CHAT_MSG_WHISPER"
+	local groupChan = event == "CHAT_MSG_CHANNEL" and (GroupChannelName(channelLine) or GroupChannelName(channelName))
+	local useThrottle = Cfg("throttleDupes", true) and Cfg("throttleWindow", CF.DEFAULT_WINDOW) > 0
+		and not isWhisper and not groupChan and not TooShortToThrottle(dupKey, clean)
+	local tkey = ThrottleKey(dupKey, author)
+	if not dry then MaybeSweep(now) end
+	if useThrottle then
+		local seen = recent[tkey]
+		if seen and now - seen < Cfg("throttleWindow", CF.DEFAULT_WINDOW) then
+			return true, "duplicate within " .. Cfg("throttleWindow", CF.DEFAULT_WINDOW) .. "s", "throttle"
+		end
+	end
+	local scope = MessageScope(event, channelLine, channelName)
+	if not (isWhisper and not Cfg("filterWhispers", true)) then
+		if ScopeCovers(Cfg("globalScope", "ALL"), scope) then
+			local label = FirstHit(spamlist, clean, norm)
+			if label then
+				return true, "global rule '" .. label .. "'", "global"
+			end
+		end
+		local blockedBy, blockedRule
+		for i = 1, #channels do
+			local ch = channels[i]
+			if ScopeCovers(ch.scope, scope) then
+				local label = FirstHit(ch.rules, clean, norm)
+				if label then
+					if ch.on then
+						blockedBy = nil
+						break
+					end
+					if not blockedBy then
+						blockedBy, blockedRule = ch.name, label
+					end
+				end
+			end
+		end
+		if blockedBy then
+			return true, "button " .. blockedBy .. " rule '" .. blockedRule .. "'", "button", blockedBy
+		end
+	end
+	if useThrottle and not dry then recent[tkey] = now end
+	return false, "no rule matched"
+end
+CF.Evaluate = Evaluate
+
+local function Record(event, msg, author, channelName, reason, kind, button)
+	stats.total = stats.total + 1
+	if kind == "button" and button then
+		stats.buttons[button] = (stats.buttons[button] or 0) + 1
+	elseif kind and stats[kind] then
+		stats[kind] = stats[kind] + 1
+	end
+	logPos = logPos % CF.LOG_SIZE + 1
+	local where = gsub(tostring(event or ""), "^CHAT_MSG_", "")
+	if channelName and channelName ~= "" then where = channelName end
+	log[logPos] = {
+		time = date and date("%H:%M:%S") or "",
+		sender = tostring(author or "?"),
+		channel = lower(where),
+		text = Clean(msg),
+		reason = reason,
+	}
+end
+
+local function IsCombatLog(frame)
+	return frame ~= nil and (frame == _G.ChatFrame2 or frame == _G.COMBATLOG or frame.isCombatLog == true)
+end
+CF.IsCombatLog = IsCombatLog
+
+local group = { key = nil, lineID = nil, time = nil, frames = {}, result = false }
+
+local function ChatEventFilter(frame, event, msg, author, language, channelLine, a5, flags, a7, a8, channelName, a10, lineID)
+	if not running then return false end
+	if IsCombatLog(frame) then return false end
+	local key = tostring(event) .. "\31" .. tostring(author) .. "\31" .. tostring(msg)
+	local now = Now()
+	local hasId = type(lineID) == "number" and lineID ~= 0
+	if group.key == key then
+		if hasId then
+			if group.lineID == lineID then
+				group.frames[frame] = true
+				return group.result
+			end
+		elseif group.lineID == nil and group.time == now and not group.frames[frame] then
+			group.frames[frame] = true
+			return group.result
+		end
+	end
+	local blocked, reason, kind, button = Evaluate(event, msg, author, language, channelLine, channelName, false, flags)
+	if blocked then Record(event, msg, author, channelName, reason, kind, button) end
+	group = { key = key, lineID = hasId and lineID or nil, time = now, frames = { [frame] = true }, result = blocked and true or false }
+	return group.result
+end
+CF.ChatEventFilter = ChatEventFilter
+
+---------------------------------------------------------------------------
+-- Apply DB -> runtime channels / spamlist
+---------------------------------------------------------------------------
+local function StoreChannels()
+	local db = DB()
+	if not db then return end
+	local clean = {}
+	for i = 1, #channels do
+		clean[i] = CF.CopyChannelRow(channels[i])
+	end
+	db.channels = clean
+end
+
+function CF.ApplyDb()
+	local db = DB()
+	if not db then return end
+	if type(db.text) ~= "string" then db.text = CF.DEFAULT_TEXT end
+	db.globalScope = CF.ValidScope(db.globalScope)
+	db.throttleWindow = CF.ClampWindow(db.throttleWindow)
+	if db.throttleDupes == nil then db.throttleDupes = true end
+	if db.whitelist == nil then db.whitelist = true end
+	if db.filterWhispers == nil then db.filterWhispers = true end
+	if db.hideOpposite == nil then db.hideOpposite = false end
+	if db.buttonsVisible == nil then db.buttonsVisible = true end
+	spamlist = Parse(db.text)
+	channels = {}
+	local src = db.channels
+	if type(src) ~= "table" then
+		src = {}
+		db.channels = src
+	end
+	-- AceDB may leave a sparse / mixed table; only accept sequential rows with names.
+	local i
+	for i = 1, math.min(#src, CF.MAX_CHANNELS) do
+		local row = src[i]
+		if type(row) == "table" then
+			local name = gsub(Trim(row.name), "[|%c]", "")
+			if name ~= "" then
+				local order = floor(tonumber(row.order) or (#channels + 1))
+				if order < 1 then order = 1 elseif order > 99 then order = 99 end
+				local text = tostring(row.text or "")
+				channels[#channels + 1] = {
+					order = order, name = name, text = text,
+					on = row.on and true or false, scope = CF.ValidScope(row.scope),
+					rules = Parse(text), uid = NewUid(),
+				}
+			end
+		end
+	end
+	-- First-time / wiped settings: seed shipped buttons so the editor is never empty by accident.
+	if #channels == 0 and db.importedFromCfx ~= true then
+		db.channels = CF.DefaultChannels()
+		db.importedFromCfx = true
+		for i = 1, #db.channels do
+			local row = db.channels[i]
+			channels[#channels + 1] = {
+				order = row.order, name = row.name, text = row.text,
+				on = row.on and true or false, scope = CF.ValidScope(row.scope),
+				rules = Parse(row.text), uid = NewUid(),
+			}
+		end
+	end
+	StoreChannels()
+end
+
+function CF.GetRuntimeChannels()
+	return channels
+end
+
+function CF.GetSpamlistCount()
+	return #spamlist
+end
+
+---------------------------------------------------------------------------
+-- Public channel / text API
+---------------------------------------------------------------------------
+function CF.GetText()
+	local db = DB()
+	return (db and db.text) or CF.DEFAULT_TEXT
+end
+
+function CF.SaveText(text)
+	local db = DB()
+	if not db then return 0 end
+	text = gsub(tostring(text or ""), "||", "|")
+	text = gsub(text, "%s*[\r\n]+%s*", ", ")
+	text = gsub(text, ",%s*,", ",")
+	db.text = Trim(gsub(Trim(text), "^,%s*", ""))
+	spamlist = Parse(db.text)
+	return #spamlist
+end
+
+function CF.AddRule(rule)
+	rule = Trim(gsub(tostring(rule or ""), "||", "|"))
+	if rule == "" then return false end
+	local text = Trim(CF.GetText())
+	if text ~= "" then text = text .. ", " .. rule else text = rule end
+	CF.SaveText(text)
+	return true
+end
+
+function CF.NextScope(s)
+	s = CF.ValidScope(s)
+	for i = 1, #CF.SCOPES do
+		if CF.SCOPES[i] == s then
+			return CF.SCOPES[i % #CF.SCOPES + 1]
+		end
+	end
+	return "ALL"
+end
+
+function CF.ScopeLabel(s)
+	return CF.SCOPE_LABEL[CF.ValidScope(s)]
+end
+
+function CF.GetChannels()
+	local out = {}
+	for i = 1, #channels do
+		local ch = channels[i]
+		out[i] = {
+			index = i, uid = ch.uid, order = ch.order, name = ch.name,
+			text = ch.text, on = ch.on and true or false, scope = ch.scope,
+		}
+	end
+	table.sort(out, function(a, b)
+		if a.order == b.order then return a.index < b.index end
+		return a.order < b.order
+	end)
+	return out
+end
+
+function CF.IndexOfUid(uid)
+	if uid == nil then return nil end
+	for i = 1, #channels do
+		if channels[i].uid == uid then return i end
+	end
+	return nil
+end
+
+function CF.SetChannelScope(index, scope)
+	local row = index and channels[index]
+	if not row then return false end
+	row.scope = CF.ValidScope(scope)
+	StoreChannels()
+	return true
+end
+
+function CF.ToggleChannel(index)
+	local row = index and channels[index]
+	if not row then return false end
+	row.on = not row.on
+	StoreChannels()
+	return row.on
+end
+
+function CF.SetButtonsVisible(on)
+	on = on and true or false
+	-- Prefer plugin:Set so the settings toggle and MLO_SettingChanged stay in sync.
+	if plugin and type(plugin.Set) == "function" then
+		plugin:Set("buttonsVisible", on)
+		return
+	end
+	local db = DB()
+	if not db then return end
+	db.buttonsVisible = on
+end
+
+function CF.ButtonsVisible()
+	return Cfg("buttonsVisible", true) and true or false
+end
+
+function CF.GetBarOffset()
+	local db = DB()
+	local x = db and tonumber(db.barX)
+	local y = db and tonumber(db.barY)
+	if x == nil then x = 0 end
+	if y == nil then y = 30 end
+	return x, y
+end
+
+function CF.SaveBarOffset(x, y)
+	local db = DB()
+	if not db then return end
+	db.barX = tonumber(x) or 0
+	db.barY = tonumber(y) or 30
+end
+
+local function NextOrder()
+	local n = 0
+	for i = 1, #channels do
+		if channels[i].order > n then n = channels[i].order end
+	end
+	return n >= 99 and 99 or n + 1
+end
+
+local function CleanOrder(orderText)
+	local n = tonumber(orderText)
+	if not n then return NextOrder() end
+	n = floor(n)
+	if n < 1 then n = 1 elseif n > 99 then n = 99 end
+	return n
+end
+
+function CF.SaveChannel(index, orderText, nameText, wordText, scope)
+	local name = gsub(Trim(nameText), "[|%c]", "")
+	if name == "" then
+		if index and channels[index] then
+			tremove(channels, index)
+			StoreChannels()
+			if CF.RebuildButtons then CF.RebuildButtons() end
+			return "deleted"
+		end
+		if Trim(orderText) ~= "" or Trim(wordText) ~= "" then return "need" end
+		return nil
+	end
+	local text = Trim(gsub(gsub(tostring(wordText or ""), "||", "|"), "%s*[\r\n]+%s*", ", "))
+	local order = CleanOrder(orderText)
+	if index and channels[index] then
+		local row = channels[index]
+		row.order, row.name, row.text, row.rules = order, name, text, Parse(text)
+		if scope then row.scope = CF.ValidScope(scope) end
+	else
+		if #channels >= CF.MAX_CHANNELS then return "full" end
+		channels[#channels + 1] = {
+			order = order, name = name, text = text, on = false,
+			scope = CF.ValidScope(scope), rules = Parse(text), uid = NewUid(),
+		}
+	end
+	StoreChannels()
+	if CF.RebuildButtons then CF.RebuildButtons() end
+	return "saved"
+end
+
+function CF.ResetDefaults()
+	local db = DB()
+	if not db then return end
+	db.hideOpposite = false
+	db.throttleDupes = true
+	db.throttleWindow = CF.DEFAULT_WINDOW
+	db.whitelist = true
+	db.filterWhispers = true
+	db.globalScope = "ALL"
+	db.buttonsVisible = true
+	db.barX = 0
+	db.barY = 30
+	db.text = CF.DEFAULT_TEXT
+	db.channels = CF.DefaultChannels()
+	db.importedFromCfx = true
+	-- Language toggles + per-channel defaults (soft-ignore is account-wide — not cleared).
+	if CF.defaults then
+		local k, v
+		for k, v in pairs(CF.defaults) do
+			if type(k) == "string" and find(k, "^lang") then
+				db[k] = v
+			end
+		end
+	end
+	recent = {}
+	CF.ApplyDb()
+	if CF.RebuildButtons then CF.RebuildButtons() end
+end
+
+local TEST_PLACES = {
+	{ "TRADE", "CHAT_MSG_CHANNEL", "Trade - City" },
+	{ "GLOBAL", "CHAT_MSG_CHANNEL", "Global" },
+	{ "GENERAL", "CHAT_MSG_CHANNEL", "General - City" },
+	{ "OTHER", "CHAT_MSG_CHANNEL", "LookingForGroup" },
+	{ "SAY", "CHAT_MSG_SAY", nil },
+	{ "WHISPER", "CHAT_MSG_WHISPER", nil },
+}
+
+function CF.Test(text)
+	text = gsub(tostring(text or ""), "||", "|")
+	if Trim(text) == "" then return false, "Type a chat line first." end
+	local saved = running
+	running = true
+	local where, firstReason = {}, nil
+	for i = 1, #TEST_PLACES do
+		local p = TEST_PLACES[i]
+		local line = p[3] and ("2. " .. p[3]) or ""
+		local blocked, reason = Evaluate(p[2], text, "MLOChatFilterTest", "", line, p[3] or "", true)
+		if blocked then
+			where[#where + 1] = CF.SCOPE_LABEL[p[1]]
+			firstReason = firstReason or reason
+		end
+	end
+	running = saved
+	if #where > 0 then
+		local msg = "BLOCKED by " .. firstReason .. " [" .. (#where == #TEST_PLACES and "all channels" or tconcat(where, ", ")) .. "]"
+		if not saved then msg = msg .. " (filters are off, so it is shown right now)" end
+		return true, msg
+	end
+	return false, "ALLOWED (no rule matched in any channel)"
+end
+
+function CF.GetLog()
+	local out = {}
+	for i = 0, CF.LOG_SIZE - 1 do
+		local idx = ((logPos - 1 - i) % CF.LOG_SIZE) + 1
+		local e = log[idx]
+		if e then out[#out + 1] = e end
+	end
+	return out
+end
+
+function CF.LogText()
+	local entries = CF.GetLog()
+	if #entries == 0 then return "Nothing blocked yet this session." end
+	local lines = {}
+	for i = 1, #entries do
+		local e = entries[i]
+		lines[#lines + 1] = format("%s [%s] %s: %s  -- %s", e.time, e.channel, e.sender, e.text, e.reason)
+	end
+	return tconcat(lines, "\n")
+end
+
+function CF.GetStats()
+	return stats
+end
+
+function CF.StatsLines()
+	local lines = {
+		format("Hidden this session: %d", stats.total),
+		format("  global list: %d, duplicates: %d, opposite faction: %d", stats.global, stats.throttle, stats.faction),
+		format("  soft-ignore: %d, languages: %d", stats.ignore or 0, stats.language or 0),
+	}
+	local list = CF.GetChannels()
+	for i = 1, #list do
+		lines[#lines + 1] = format("  button %s: %d", list[i].name, stats.buttons[list[i].name] or 0)
+	end
+	return lines
+end
+
+local function EncodeName(s)
+	return (gsub(s, "[;%%%c|]", function(c)
+		return format("%%%02X", string.byte(c))
+	end))
+end
+
+local function DecodeName(s)
+	return (gsub(s, "%%(%x%x)", function(h)
+		return string.char(tonumber(h, 16))
+	end))
+end
+
+function CF.Export()
+	local db = DB()
+	local lines = {
+		"ChatFilterX export v3",
+		"global=" .. ((db and db.text) or ""),
+		"globalscope=" .. Cfg("globalScope", "ALL"),
+	}
+	local list = CF.GetChannels()
+	for i = 1, #list do
+		local c = list[i]
+		lines[#lines + 1] = format("button2=%d;%s;%s;%d;%s", c.order, EncodeName(c.name), c.scope, c.on and 1 or 0, c.text)
+	end
+	return tconcat(lines, "\n")
+end
+
+function CF.Import(text)
+	text = gsub(tostring(text or ""), "||", "|")
+	local global, gscope
+	local rows = {}
+	for line in gmatch(text, "[^\r\n]+") do
+		line = Trim(line)
+		local g = match(line, "^global=(.*)$")
+		local gs = match(line, "^globalscope=(.*)$")
+		local o, n, s, on, t = match(line, "^button2=(%d+);([^;]*);([^;]*);([01]);(.*)$")
+		local encoded = true
+		if not o then
+			o, n, s, on, t = match(line, "^button=(%d+);([^;]*);([^;]*);([01]);(.*)$")
+			encoded = false
+		end
+		if g then
+			global = g
+		elseif gs then
+			gscope = gs
+		elseif o and #rows < CF.MAX_CHANNELS then
+			local name = Trim(gsub(encoded and DecodeName(n) or n, "[|%c]", ""))
+			if name ~= "" then
+				rows[#rows + 1] = { order = tonumber(o), name = name, scope = CF.ValidScope(s), on = on == "1", text = t }
+			end
+		end
+	end
+	if not global and #rows == 0 then
+		return false, "No Chat Filter data found."
+	end
+	local db = DB()
+	if not db then return false, "Not ready." end
+	if global then db.text = global end
+	if gscope then db.globalScope = CF.ValidScope(gscope) end
+	if #rows > 0 then db.channels = rows end
+	CF.ApplyDb()
+	if CF.RebuildButtons then CF.RebuildButtons() end
+	return true, format("Imported %d global rules and %d buttons.", #spamlist, #channels)
+end
+
+---------------------------------------------------------------------------
+-- Lifecycle
+---------------------------------------------------------------------------
+function CF.Bind(P)
+	plugin = P
+	local enableFromCfx = CF.MigrateFromChatFilterX(P)
+	if enableFromCfx ~= nil and ns.db and ns.db.profile and ns.db.profile.plugins and not CF._cfxEnableApplied then
+		local rec = ns.db.profile.plugins[P.id]
+		if rec then
+			rec.enabled = enableFromCfx and true or false
+			CF._cfxEnableApplied = true
+		end
+	end
+	CF.ApplyDb()
+end
+
+function CF.Plugin()
+	return plugin
+end
+
+function CF.IsRunning()
+	return running
+end
+
+local function RegisterFilters()
+	if filtersRegistered or not ChatFrame_AddMessageEventFilter then return end
+	for i = 1, #FILTER_EVENTS do
+		ChatFrame_AddMessageEventFilter(FILTER_EVENTS[i], ChatEventFilter)
+	end
+	filtersRegistered = true
+end
+
+local function UnregisterFilters()
+	if not filtersRegistered or not ChatFrame_RemoveMessageEventFilter then return end
+	for i = 1, #FILTER_EVENTS do
+		ChatFrame_RemoveMessageEventFilter(FILTER_EVENTS[i], ChatEventFilter)
+	end
+	filtersRegistered = false
+end
+
+local function OnZoneOrTrust(self, event)
+	if event == "PLAYER_ENTERING_WORLD" or find(event, "^ZONE_CHANGED") then
+		RefreshPlace()
+	end
+	if event ~= "ZONE_CHANGED" and event ~= "ZONE_CHANGED_INDOORS" and event ~= "ZONE_CHANGED_NEW_AREA" then
+		trustedDirty = true
+	end
+	if event == "PLAYER_ENTERING_WORLD" and CF.AttachBar then
+		CF.AttachBar()
+	end
+end
+
+function CF.Enable()
+	if running then return end
+	running = true
+	playerName = lower(UnitName and UnitName("player") or "")
+	CF.ApplyDb()
+	RefreshPlace()
+	trustedDirty = true
+	RegisterFilters()
+	if plugin then
+		plugin:RegisterEvent("PLAYER_ENTERING_WORLD", OnZoneOrTrust)
+		plugin:RegisterEvent("ZONE_CHANGED_NEW_AREA", OnZoneOrTrust)
+		plugin:RegisterEvent("ZONE_CHANGED", OnZoneOrTrust)
+		plugin:RegisterEvent("ZONE_CHANGED_INDOORS", OnZoneOrTrust)
+		plugin:RegisterEvent("FRIENDLIST_UPDATE", OnZoneOrTrust)
+		plugin:RegisterEvent("GUILD_ROSTER_UPDATE", OnZoneOrTrust)
+		plugin:RegisterEvent("PARTY_MEMBERS_CHANGED", OnZoneOrTrust)
+		plugin:RegisterEvent("RAID_ROSTER_UPDATE", OnZoneOrTrust)
+		plugin:RegisterEvent("PLAYER_GUILD_UPDATE", OnZoneOrTrust)
+	end
+	if ShowFriends then ShowFriends() end
+	if IsInGuild and IsInGuild() and GuildRoster then GuildRoster() end
+	if CF.HookTabs then CF.HookTabs() end
+	if CF.RebuildButtons then CF.RebuildButtons() end
+end
+
+function CF.Disable()
+	if not running then return end
+	running = false
+	UnregisterFilters()
+	recent = {}
+	if CF.HideBar then CF.HideBar() end
+end
+
+function CF.OnSettingChanged(key, value)
+	if key == "text" then
+		spamlist = Parse(Cfg("text", CF.DEFAULT_TEXT))
+	elseif key == "throttleDupes" and not value then
+		recent = {}
+	elseif key == "throttleWindow" then
+		local db = DB()
+		if db then db.throttleWindow = CF.ClampWindow(value) end
+	elseif key == "globalScope" then
+		local db = DB()
+		if db then db.globalScope = CF.ValidScope(value) end
+	elseif key == "buttonsVisible" then
+		if CF.RebuildButtons then CF.RebuildButtons() end
+	end
+	if key == "channels" then
+		CF.ApplyDb()
+		if CF.RebuildButtons then CF.RebuildButtons() end
+	end
+end
+
+-- Test hooks (offline mocks).
+CF._internal = {
+	IsTrusted = IsTrusted,
+	RebuildTrusted = RebuildTrusted,
+	RefreshPlace = RefreshPlace,
+	MessageScope = MessageScope,
+	DupKey = DupKey,
+	InDalaran = function() return inDalaran end,
+	Stats = function() return stats end,
+	Spamlist = function() return spamlist end,
+	Channels = function() return channels end,
+}

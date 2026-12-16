@@ -1,0 +1,15 @@
+## Interface: 30300
+## Title: MLO Chat Filter |cff606060- by Sorcher|r
+## Notes: Chat spam filters for MLO (LoadOnDemand).
+## Author: Sorcher @ Icecrown
+## Version: 1.0
+## Dependencies: MLO
+## LoadOnDemand: 1
+## X-Category: Utility
+
+Defaults.lua
+Engine.lua
+Bar.lua
+Editors.lua
+Schema.lua
+MLO_chatfilter.lua
