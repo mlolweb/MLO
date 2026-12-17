@@ -749,21 +749,27 @@ local function WordListScore(folded, weights)
 	return score, hits
 end
 
-local function IsRussianText(msg)
-	local raw = StripChatCodes(msg)
-	local cyr, latin = ScanScripts(raw)
-	if cyr < RU_MIN_LETTERS then return false end
+local function RussianHit(cyr, latin)
+	if not cyr or cyr < RU_MIN_LETTERS then return false end
 	local letters = cyr + latin
 	if letters <= 0 then return false end
-	-- Mostly Cyrillic, or enough Cyrillic letters in a long mixed line.
 	if cyr >= 8 then return true end
 	return (cyr / letters) >= RU_MIN_RATIO
 end
 
-local function IsWordListText(msg, weights)
-	local raw = StripChatCodes(msg)
-	local _, hits = WordListScore(FoldLatAm(raw), weights)
+local function WordListHit(folded, weights)
+	local _, hits = WordListScore(folded, weights)
 	return hits >= LANG_MIN_WORDS
+end
+
+local function IsRussianText(msg)
+	local raw = StripChatCodes(msg)
+	local cyr, latin = ScanScripts(raw)
+	return RussianHit(cyr, latin)
+end
+
+local function IsWordListText(msg, weights)
+	return WordListHit(FoldLatAm(StripChatCodes(msg)), weights)
 end
 
 local function IsBulgarianText(msg)
@@ -784,13 +790,12 @@ end
 
 local function IsLatinAmericaText(msg)
 	local raw = StripChatCodes(msg)
-	-- If the line is clearly Russian, do not also tag it Latin.
 	local cyr, latin = ScanScripts(raw)
-	if cyr >= RU_MIN_LETTERS and (latin == 0 or (cyr / (cyr + latin)) >= RU_MIN_RATIO) then
+	local letters = cyr + latin
+	if cyr >= RU_MIN_LETTERS and (latin == 0 or (letters > 0 and (cyr / letters) >= RU_MIN_RATIO)) then
 		return false
 	end
-	-- Two distinct lexicon words. One "hola" or a single ñ is not enough.
-	return IsWordListText(msg, LATAM_WEIGHT)
+	return WordListHit(FoldLatAm(raw), LATAM_WEIGHT)
 end
 
 -- Fine-grained channel key for language filters (never party/raid/guild).
@@ -828,34 +833,36 @@ local function LanguageBlocked(event, msg, channelLine, channelName)
 	local channelKey = LanguageChannelKey(event, channelLine, channelName)
 	if not channelKey then return false end
 
-	-- Prefer Russian when both could match (Cyrillic wins).
-	if Cfg("langRussian", false) and LanguageChannelEnabled("langRussian", channelKey) then
-		if IsRussianText(msg) then
-			return true, "Russian"
-		end
+	local ru = Cfg("langRussian", false) and LanguageChannelEnabled("langRussian", channelKey)
+	local bg = Cfg("langBulgarian", false) and LanguageChannelEnabled("langBulgarian", channelKey)
+	local fr = Cfg("langFrench", false) and LanguageChannelEnabled("langFrench", channelKey)
+	local hu = Cfg("langHungarian", false) and LanguageChannelEnabled("langHungarian", channelKey)
+	local lt = Cfg("langLithuanian", false) and LanguageChannelEnabled("langLithuanian", channelKey)
+	local la = Cfg("langLatin", false) and LanguageChannelEnabled("langLatin", channelKey)
+	if not (ru or bg or fr or hu or lt or la) then return false end
+
+	-- One strip, one script scan, one fold, shared by every enabled language.
+	local raw = StripChatCodes(msg)
+	local cyr, latin
+	if ru or la then
+		cyr, latin = ScanScripts(raw)
 	end
-	if Cfg("langBulgarian", false) and LanguageChannelEnabled("langBulgarian", channelKey) then
-		if IsBulgarianText(msg) then
-			return true, "Bulgarian"
-		end
+	if ru and RussianHit(cyr, latin) then
+		return true, "Russian"
 	end
-	if Cfg("langFrench", false) and LanguageChannelEnabled("langFrench", channelKey) then
-		if IsFrenchText(msg) then
-			return true, "French"
-		end
+
+	local folded
+	if bg or fr or hu or lt or la then
+		folded = FoldLatAm(raw)
 	end
-	if Cfg("langHungarian", false) and LanguageChannelEnabled("langHungarian", channelKey) then
-		if IsHungarianText(msg) then
-			return true, "Hungarian"
-		end
-	end
-	if Cfg("langLithuanian", false) and LanguageChannelEnabled("langLithuanian", channelKey) then
-		if IsLithuanianText(msg) then
-			return true, "Lithuanian"
-		end
-	end
-	if Cfg("langLatin", false) and LanguageChannelEnabled("langLatin", channelKey) then
-		if IsLatinAmericaText(msg) then
+	if bg and WordListHit(folded, BG_WEIGHT) then return true, "Bulgarian" end
+	if fr and WordListHit(folded, FR_WEIGHT) then return true, "French" end
+	if hu and WordListHit(folded, HU_WEIGHT) then return true, "Hungarian" end
+	if lt and WordListHit(folded, LT_WEIGHT) then return true, "Lithuanian" end
+	if la then
+		local letters = (cyr or 0) + (latin or 0)
+		local mostlyCyr = (cyr or 0) >= RU_MIN_LETTERS and ((latin or 0) == 0 or (letters > 0 and (cyr / letters) >= RU_MIN_RATIO))
+		if not mostlyCyr and WordListHit(folded, LATAM_WEIGHT) then
 			return true, "Latin"
 		end
 	end

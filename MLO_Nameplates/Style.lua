@@ -69,7 +69,12 @@ local forceTarget = false
 local forceMouse = false
 local loaded = false
 local saveElapsed = 0
+local scanElapsed = 0
+local inspectBlocked = false
+local cleuOn = false
 local running = false
+local SCAN_EVERY = 0.25
+local SetCleu
 
 local function Clear(t)
 	if type(wipe) == "function" then
@@ -249,6 +254,15 @@ end
 local function PlaceIcon(info, plate, size, class)
 	local host = info.iconHost
 	if not host then return 0 end
+	local text = ""
+	if class then text = LevelText(info) or "" end
+	if info.drawReady and info.drawClass == class and info.drawSize == size and info.drawLevel == text then
+		return 0
+	end
+	info.drawReady = true
+	info.drawClass = class
+	info.drawSize = size
+	info.drawLevel = text
 	if not class then
 		if host.icon then host.icon:Hide() end
 		host:Hide()
@@ -334,12 +348,17 @@ local function PlaceTalents(info, plate)
 	end
 	local label = spec and TalentText(key, spec)
 	if not label then
-		if fs then
-			fs:SetText("")
-			fs:Hide()
+		if info.drawTalent ~= false then
+			if fs then
+				fs:SetText("")
+				fs:Hide()
+			end
+			info.drawTalent = false
 		end
 		return
 	end
+	if info.drawTalent == label and fs and fs.IsShown and fs:IsShown() then return end
+	info.drawTalent = label
 	if not fs and info.health and info.health.CreateFontString then
 		fs = info.health:CreateFontString(nil, "OVERLAY")
 		fs:SetJustifyH("LEFT")
@@ -359,6 +378,72 @@ local function PlaceTalents(info, plate)
 	fs:Show()
 end
 
+local function Near(a, b)
+	if a == b then return true end
+	if type(a) ~= "number" or type(b) ~= "number" then return false end
+	local d = a - b
+	if d < 0 then d = -d end
+	return d < 0.02
+end
+
+-- Snapshot of what the overlay last drew. Health value is included so a hit
+-- point change is seen on this frame; the Blizzard bar already shows that
+-- fill, so it does not rebuild the icon.
+local function ReadSig(info, plate)
+	local name = ReadName(info) or ""
+	local level = LevelText(info) or ""
+	local class = ClassEntry(info) or ""
+	local size = IconSize()
+	local r, g, b, hv = 0, 0, 0, 0
+	local bar = info.health
+	if bar then
+		if bar.GetStatusBarColor then
+			r, g, b = bar:GetStatusBarColor()
+			r, g, b = r or 0, g or 0, b or 0
+		end
+		if bar.GetValue then hv = bar:GetValue() or 0 end
+	end
+	local spec, tree = "", ""
+	if db and db.talents then
+		local key = Norm(name)
+		spec = (key and talentByName[key]) or ""
+		tree = (key and talentTree[key]) or ""
+	end
+	local mode = (db and db.talentMode) or ""
+	local icons = (db and db.classIcon) and 1 or 0
+	local enemies = (db and db.iconEnemies ~= false) and 1 or 0
+	local talentsOn = (db and db.talents) and 1 or 0
+	local scale = (plate.GetScale and plate:GetScale()) or 1
+	return name, level, class, size, r, g, b, hv, spec, tree, mode, icons, enemies, talentsOn, scale
+end
+
+local function WriteSig(info, name, level, class, size, r, g, b, hv, spec, tree, mode, icons, enemies, talentsOn, scale)
+	info.kName, info.kLevel, info.kClass, info.kSize = name, level, class, size
+	info.kR, info.kG, info.kB, info.kHp = r, g, b, hv
+	info.kSpec, info.kTree, info.kMode = spec, tree, mode
+	info.kIcons, info.kEnemies, info.kTalents, info.kScale = icons, enemies, talentsOn, scale
+end
+
+local function Stamp(info, plate)
+	WriteSig(info, ReadSig(info, plate))
+end
+
+-- nil: unchanged. "health": only the bar value moved. "draw": icon or text changed.
+local function OverlayChanged(info, plate)
+	local name, level, class, size, r, g, b, hv, spec, tree, mode, icons, enemies, talentsOn, scale = ReadSig(info, plate)
+	local same = info.kName == name and info.kLevel == level and info.kClass == class and info.kSize == size
+		and Near(info.kR, r) and Near(info.kG, g) and Near(info.kB, b)
+		and info.kSpec == spec and info.kTree == tree and info.kMode == mode
+		and info.kIcons == icons and info.kEnemies == enemies and info.kTalents == talentsOn
+		and info.kScale == scale
+	if same and info.kHp == hv then return nil end
+	if same then
+		info.kHp = hv
+		return "health"
+	end
+	return "draw"
+end
+
 local function UpdatePlate(plate, st)
 	if not st or not st.bar then return end
 	if not st.style then st.style = Capture(plate, st) end
@@ -372,10 +457,12 @@ local function UpdatePlate(plate, st)
 		info.visual = info.iconHost
 	end
 	if plate.GetScale and plate.SetScale and plate:GetScale() ~= 1 then plate:SetScale(1) end
+	local prev = st.iconShift or 0
 	local shift = PlaceIcon(info, plate, IconSize(), ClassEntry(info))
 	PlaceTalents(info, plate)
-	st.iconShift = shift
-	if NP.ApplyIconShift then NP.ApplyIconShift(plate, st) end
+	if NP.NoteShift then NP.NoteShift(st, shift) else st.iconShift = shift end
+	if (shift ~= 0 or prev ~= 0) and NP.ApplyIconShift then NP.ApplyIconShift(plate, st) end
+	Stamp(info, plate)
 end
 
 local function PlateName(st)
@@ -738,7 +825,12 @@ end
 
 local function PumpTalents()
 	if not running or not db or not db.styleEnabled or not db.talents then return end
-	if InspectShown() or not NotifyInspect then return end
+	if InspectShown() then
+		inspectBlocked = true
+		return
+	end
+	inspectBlocked = false
+	if not NotifyInspect then return end
 	local now = Now()
 	local wantTarget = CanRead("target") and (forceTarget or not HasValues("target"))
 	if not CanRead("target") and (not UnitExists or not UnitExists("target") or not UnitIsPlayer or not UnitIsPlayer("target")) then
@@ -883,8 +975,17 @@ function S.Watch(map)
 	plates = map
 end
 
+local function ForgetDraw(info)
+	if not info then return end
+	info.drawReady = nil
+	info.drawTalent = nil
+	info.kName = nil
+end
+
 function S.Stop()
 	running = false
+	inspectBlocked = false
+	if SetCleu then SetCleu(false) end
 	ReleaseInspect()
 	SaveCache()
 	EachPlate(function(plate, st)
@@ -893,8 +994,9 @@ function S.Stop()
 		if info and info.iconHost then info.iconHost:Hide() end
 		if info and info.talentFs then info.talentFs:Hide() end
 		if info then RestoreLevel(info) end
+		if info then ForgetDraw(info) end
 		if plate.SetScale then plate:SetScale(1) end
-		st.iconShift = 0
+		if NP.NoteShift then NP.NoteShift(st, 0) else st.iconShift = 0 end
 		if NP.ApplyIconShift then NP.ApplyIconShift(plate, st) end
 	end)
 end
@@ -905,7 +1007,9 @@ function S.Refresh()
 		return
 	end
 	running = true
+	if SetCleu then SetCleu(true) end
 	EachPlate(function(plate, st)
+		if st.style then ForgetDraw(st.style) end
 		if plate:IsShown() then UpdatePlate(plate, st) end
 	end)
 	if db and db.talents then
@@ -916,35 +1020,61 @@ end
 
 function S.Tick(elapsed, map)
 	plates = map or plates
-	if dirty then
+	if dirty or talentDirty then
 		saveElapsed = saveElapsed + (elapsed or 0)
 		if saveElapsed >= 5 then
 			saveElapsed = 0
 			SaveCache()
 		end
 	end
-	if not db or not db.styleEnabled then return end
+	if not db or not db.styleEnabled then
+		if SetCleu then SetCleu(false) end
+		return
+	end
 	running = true
+	if SetCleu then SetCleu(true) end
 	EachPlate(function(plate, st)
 		if plate:IsShown() then
-			UpdatePlate(plate, st)
-		elseif st.style then
+			if not st.style then
+				UpdatePlate(plate, st)
+			elseif st.style then
+				local kind = OverlayChanged(st.style, plate)
+				-- "health" is the Blizzard bar filling on its own. Rebuild only
+				-- when the icon, level, class, color, or talent text changed.
+				if kind == "draw" then UpdatePlate(plate, st) end
+			end
+			if st.style then st.style.parked = nil end
+		elseif st.style and not st.style.parked then
 			if plate.SetScale then plate:SetScale(1) end
 			if st.style.iconHost then st.style.iconHost:Hide() end
 			if st.style.talentFs then st.style.talentFs:Hide() end
 			RestoreLevel(st.style)
 			st.style.levelText = nil
-			st.iconShift = 0
 			st.style.savedName = nil
+			ForgetDraw(st.style)
+			if NP.NoteShift then NP.NoteShift(st, 0) else st.iconShift = 0 end
 			if NP.ApplyIconShift then NP.ApplyIconShift(plate, st) end
+			st.style.parked = true
 		end
 	end)
-	if db.talents then
+	local prevTokens = tokenKey
+	RebuildTokens()
+	if db.talents and tokenKey ~= prevTokens then IndexAll() end
+	if inspectBlocked and not InspectShown() and db.talents then
+		inspectBlocked = false
+		PumpTalents()
+	end
+	scanElapsed = scanElapsed + (elapsed or 0)
+	local timed = scanElapsed >= SCAN_EVERY
+	if timed then scanElapsed = 0 end
+	-- elapsed == 0 is an explicit refresh (tests, and a rare empty frame).
+	-- Real frames carry a positive elapsed and wait for SCAN_EVERY.
+	local immediate = (elapsed or 0) == 0
+	if (timed or immediate) and db.classIcon then ScanUnits() end
+	if timed and db.talents then
 		IndexAll()
 		PumpTalents()
 	end
-	if not db.classIcon then return end
-	ScanUnits()
 end
 
 -- Spell ids that identify a class when a nearby player casts. Token scan cannot see them.
@@ -1069,20 +1199,24 @@ local function OnCombat(timestamp, sub, srcGUID, srcName, srcFlags, _, _, _, spe
 	local known = name and byName[name]
 	local class = (spellId and CLASS_BY_SPELL[spellId]) or (type(spellName) == "string" and CLASS_BY_SPELLNAME[spellName])
 	if known and class and known ~= class then return end
-	if known then
-		if spellId and not CLASS_BY_SPELL[spellId] then CLASS_BY_SPELL[spellId] = known end
-		if type(spellName) == "string" and spellName ~= "" and not CLASS_BY_SPELLNAME[spellName] then
-			CLASS_BY_SPELLNAME[spellName] = known
-		end
-	end
 	if not class or known then return end
 	Learn(srcName, class, srcGUID, nil, false)
 	Push(srcName)
 end
 
 local ev = CreateFrame("Frame")
+SetCleu = function(on)
+	if not ev or not ev.RegisterEvent then return end
+	on = on and true or false
+	if on == cleuOn then return end
+	cleuOn = on
+	if on then
+		ev:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
+	elseif ev.UnregisterEvent then
+		ev:UnregisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
+	end
+end
 if ev.RegisterEvent then
-	ev:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
 	ev:RegisterEvent("PLAYER_TARGET_CHANGED")
 	ev:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
 	ev:RegisterEvent("PLAYER_FOCUS_CHANGED")

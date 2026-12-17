@@ -46,6 +46,7 @@ local passes, passTimer = 0, nil
 local verifyElapsed = 0
 local lastSaved = nil
 local hooksInstalled = false
+NP.shiftCount = 0
 
 local function Print(msg)
 	if plugin and plugin.Print then plugin:Print(tostring(msg)) end
@@ -234,6 +235,21 @@ local function ApplyIconShift(plate, st)
 	end
 end
 
+function NP.NoteShift(st, shift)
+	if not st then return end
+	shift = shift or 0
+	local prev = st.iconShift
+	if prev == nil then prev = 0 end
+	if prev == shift then
+		st.iconShift = shift
+		return
+	end
+	if prev ~= 0 then NP.shiftCount = NP.shiftCount - 1 end
+	if shift ~= 0 then NP.shiftCount = NP.shiftCount + 1 end
+	if NP.shiftCount < 0 then NP.shiftCount = 0 end
+	st.iconShift = shift
+end
+
 function NP.ApplyIconShift(plate, st)
 	ApplyIconShift(plate, st)
 end
@@ -372,10 +388,12 @@ scanner:SetScript("OnUpdate", function(_, elapsed)
 		Scan(true)
 		if next(plates) then ApplyAll() end
 	end
-	if next(plates) then UpdateLifts() end
+	if appliedOffset > 0 and next(plates) then UpdateLifts() end
 	if NP.Style and NP.Style.Tick then NP.Style.Tick(elapsed, plates) end
-	for plate, st in pairs(plates) do
-		if plate:IsShown() then ApplyIconShift(plate, st) end
+	if (NP.shiftCount or 0) > 0 then
+		for plate, st in pairs(plates) do
+			if (st.iconShift or 0) ~= 0 and plate:IsShown() then ApplyIconShift(plate, st) end
+		end
 	end
 end)
 

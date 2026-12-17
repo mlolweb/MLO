@@ -284,6 +284,8 @@ end
 local function ResetFrame(self)
 	ICD.Glow.HideProc(self)
 	self.cooldownEnd = nil
+	self.cdShown = nil
+	self.cdMode = nil
 	self.stacksText:SetText("")
 	self.texture:SetDesaturated(false)
 	self.cooldown:SetReverse(false)
@@ -299,6 +301,8 @@ local function ApplyItemCD(self, dur)
 	self.cooldown:SetReverse(false)
 	self.cooldown:SetCooldown(self.item.cd_start, dur)
 	self.cooldownEnd = self.item.cd_start + dur
+	self.cdShown = nil
+	self.cdMode = nil
 	ToggleVisibility(self)
 end
 
@@ -333,6 +337,8 @@ local function ItemBuffApplied(self, duration, expirationTime, procSpellID)
 	self.cooldown:SetReverse(true)
 	self.cooldown:SetCooldown(cdStart, duration)
 	self.cooldownEnd = expirationTime
+	self.cdShown = nil
+	self.cdMode = nil
 	self.lastProcSpell = procSpellID
 	ToggleVisibility(self)
 	ICD.Glow.ShowProc(self, procSpellID)
@@ -385,6 +391,8 @@ local function OnUpdateCD(self)
 	if self.item and self.item.cd_end and GetTime() > self.item.cd_end then
 		self.item.cd_end = nil
 		self.cooldownEnd = nil
+		self.cdShown = nil
+		self.cdMode = nil
 		self.texture:SetDesaturated(false)
 		local d = IconsDb()
 		if d and d.hideReady then self:Hide() end
@@ -630,11 +638,28 @@ local function CreateItemFrame(slotID)
 			local diff = self.cooldownEnd - GetTime()
 			local dd = IconsDb()
 			local decimals = dd and dd.showDecimals and 1 or 0
+			local mode, key
 			if diff > 100 then
-				self.cdText:SetFormattedText("%dm", diff / 60)
+				mode = 2
+				key = floor(diff / 60)
 			elseif diff < 0.1 then
 				self.cooldownEnd = nil
+				self.cdShown = nil
+				self.cdMode = nil
 				self.cdText:SetText("")
+				return
+			elseif decimals == 1 then
+				mode = 1
+				key = floor(diff * 10 + 0.5)
+			else
+				mode = 0
+				key = floor(diff)
+			end
+			if self.cdMode == mode and self.cdShown == key then return end
+			self.cdMode = mode
+			self.cdShown = key
+			if mode == 2 then
+				self.cdText:SetFormattedText("%dm", key)
 			else
 				self.cdText:SetFormattedText(PRECISION[decimals], diff)
 			end
