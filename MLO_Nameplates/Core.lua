@@ -451,6 +451,7 @@ local function Normalize()
 	if type(db.clickArea) ~= "boolean" then db.clickArea = true end
 	if type(db.styleEnabled) ~= "boolean" then db.styleEnabled = false end
 	if type(db.classIcon) ~= "boolean" then db.classIcon = true end
+	if type(db.iconEnemies) ~= "boolean" then db.iconEnemies = true end
 	db.nearOffset = Clamp(Round(tonumber(db.nearOffset) or 0), -OFFSET_LIMIT, OFFSET_LIMIT)
 	db.farOffset = Clamp(Round(tonumber(db.farOffset) or 0), -OFFSET_LIMIT, OFFSET_LIMIT)
 	local size = Round(tonumber(db.iconSize) or 20)

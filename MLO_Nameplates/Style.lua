@@ -160,8 +160,17 @@ local function ReadName(info)
 	return info.savedName
 end
 
+local function PlateIsEnemy(info)
+	local bar = info and info.health
+	if not bar or not bar.GetStatusBarColor then return false end
+	local r, g, b = bar:GetStatusBarColor()
+	if not r then return false end
+	return r > 0.9 and g < 0.2 and b < 0.2
+end
+
 local function ClassEntry(info)
 	if not db or not db.classIcon then return nil end
+	if db.iconEnemies == false and PlateIsEnemy(info) then return nil end
 	local key = Norm(ReadName(info))
 	local class = key and byName[key]
 	if class and _G.CLASS_ICON_TCOORDS and _G.CLASS_ICON_TCOORDS[class] then return class end
@@ -609,10 +618,17 @@ local function ReadSpec(inspecting)
 	return spec, names[best], total
 end
 
+local function IsEnemy(unit)
+	if UnitIsEnemy and UnitIsEnemy("player", unit) then return true end
+	if UnitCanAttack and UnitCanAttack("player", unit) then return true end
+	return false
+end
+
 local function CanRead(unit)
 	if not unit or not UnitExists or not UnitExists(unit) then return false end
 	if UnitIsUnit and UnitIsUnit(unit, "player") then return false end
 	if not UnitIsPlayer or not UnitIsPlayer(unit) then return false end
+	if IsEnemy(unit) then return false end
 	if CanInspect and not CanInspect(unit) then return false end
 	if CheckInteractDistance and not CheckInteractDistance(unit, 1) then return false end
 	return true
@@ -800,7 +816,7 @@ local function ReadTalents()
 	end
 	local guid = UnitGUID and UnitGUID(unit)
 	local name = UnitName and Norm(UnitName(unit))
-	if guid ~= pendingGUID or name ~= pendingName then
+	if guid ~= pendingGUID or name ~= pendingName or IsEnemy(unit) then
 		FinishPending()
 		return
 	end
