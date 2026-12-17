@@ -82,7 +82,12 @@ local STOCK = {
 	{ id = 31884, name = "Avenging Wrath", duration = 120 },
 	{ id = 51514, name = "Hex", duration = 45 },
 	{ id = 59159, name = "Thunderstorm", duration = 35 },
+	-- 3.3.5a: one spell per class. Druid is 3 min, Shaman is 2 min (since 3.1).
+	{ id = 17116, name = "Nature's Swiftness (Druid)", class = "Druid", duration = 180, rev = 2 },
+	{ id = 16188, name = "Nature's Swiftness (Shaman)", class = "Shaman", duration = 120, rev = 2 },
 }
+
+local STOCK_REV = 2
 
 local byId = {}
 local byName = {}
@@ -227,12 +232,17 @@ end
 function IB.DisplayName(spellId)
 	local entry = byId[tonumber(spellId) or 0]
 	local primary = entry and entry.id or tonumber(spellId)
+	local name
 	if _G.GetSpellInfo and primary then
-		local name = _G.GetSpellInfo(primary)
-		if type(name) == "string" and name ~= "" then return name end
+		local client = _G.GetSpellInfo(primary)
+		if type(client) == "string" and client ~= "" then name = client end
 	end
-	if entry then return entry.name end
-	return "Spell " .. tostring(spellId)
+	if not name and entry then name = entry.name end
+	if not name then return "Spell " .. tostring(spellId) end
+	if entry and entry.class and not name:lower():find(entry.class:lower(), 1, true) then
+		return name .. " (" .. entry.class .. ")"
+	end
+	return name
 end
 
 function IB.IconTexture(spellId)
@@ -365,6 +375,18 @@ function IB.Ensure(db)
 	if not db.seeded then
 		SeedStock(spells)
 		db.seeded = true
+		db.stockRev = STOCK_REV
+	else
+		local rev = tonumber(db.stockRev) or 1
+		if rev < STOCK_REV then
+			local i, entry
+			for i, entry in ipairs(STOCK) do
+				if (entry.rev or 1) > rev and spells[entry.id] == nil then
+					spells[entry.id] = NewRec(entry, entry.duration, false, entry.sort)
+				end
+			end
+			db.stockRev = STOCK_REV
+		end
 	end
 	IB.Sanitize(db)
 end
@@ -517,13 +539,17 @@ function IB.Resolve(db, text)
 	local entry = byName[key]
 	if entry then return entry.id, false end
 	if _G.GetSpellInfo then
-		local i
+		local found
 		for i, entry in ipairs(STOCK) do
 			local name = _G.GetSpellInfo(entry.id)
 			if type(name) == "string" and name:lower() == key then
-				return entry.id, false
+				if found then
+					return nil, "Two spells share that name. Add Nature's Swiftness (Druid) or (Shaman)."
+				end
+				found = entry
 			end
 		end
+		if found then return found.id, false end
 		local spells = db and db.spells
 		if type(spells) == "table" then
 			local id
