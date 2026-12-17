@@ -466,36 +466,70 @@ function CF.IsSoftIgnored(name)
 end
 
 -- Chat name menu (right-click a player link). "Ignore +" sits under Blizzard Ignore.
+-- Do NOT insert into UnitPopupMenus: that taints the FRIEND menu and blocks Target.
 CF.SOFT_IGNORE_BUTTON = "MLO_CF_SOFTIGNORE"
 
-function CF.EnsureSoftIgnoreMenu(buttons, menus)
-	buttons = buttons or _G.UnitPopupButtons
-	menus = menus or _G.UnitPopupMenus
-	if type(buttons) ~= "table" or type(menus) ~= "table" then return false end
-	if type(buttons[CF.SOFT_IGNORE_BUTTON]) ~= "table" then
-		buttons[CF.SOFT_IGNORE_BUTTON] = { text = "Ignore +", dist = 0 }
-	else
-		buttons[CF.SOFT_IGNORE_BUTTON].text = "Ignore +"
+local softIgnoreMenuHooked = false
+local addingSoftIgnoreButton = false
+
+local function SoftIgnoreMenuClick()
+	local dd = _G.UIDROPDOWNMENU_OPEN_MENU or _G.UIDROPDOWNMENU_INIT_MENU
+	local name = dd and dd.name
+	if (type(name) ~= "string" or name == "") and dd and dd.unit and type(UnitName) == "function" then
+		name = UnitName(dd.unit)
 	end
-	local menu = menus["FRIEND"]
-	if type(menu) ~= "table" then return false end
-	local i
-	for i = 1, #menu do
-		if menu[i] == CF.SOFT_IGNORE_BUTTON then return true end
+	if type(name) ~= "string" or name == "" then
+		if plugin then plugin:Print("could not read that name.") end
+		return
 	end
-	for i = 1, #menu do
-		if menu[i] == "IGNORE" then
-			table.insert(menu, i + 1, CF.SOFT_IGNORE_BUTTON)
-			return true
+	if IsSoftIgnored(name) then
+		if CF.RemoveSoftIgnore(name) then
+			if plugin then plugin:Print("removed soft-ignore: " .. CF.Esc(name)) end
+			if ns.Window and ns.Window.RefreshAll then ns.Window.RefreshAll() end
+		elseif plugin then
+			plugin:Print("not on soft-ignore list: " .. CF.Esc(name))
 		end
+		return
 	end
-	for i = 1, #menu do
-		if menu[i] == "CANCEL" then
-			table.insert(menu, i, CF.SOFT_IGNORE_BUTTON)
-			return true
-		end
+	local ok, result = CF.AddSoftIgnore(name)
+	if ok then
+		if plugin then plugin:Print("soft-ignore added: " .. CF.Esc(result) .. " (account-wide, silent)") end
+		if ns.Window and ns.Window.RefreshAll then ns.Window.RefreshAll() end
+	elseif plugin then
+		plugin:Print(tostring(result or "could not add that name."))
 	end
-	menu[#menu + 1] = CF.SOFT_IGNORE_BUTTON
+end
+
+local function AppendSoftIgnoreButton(level)
+	if addingSoftIgnoreButton then return end
+	if type(UIDropDownMenu_CreateInfo) ~= "function" or type(UIDropDownMenu_AddButton) ~= "function" then
+		return
+	end
+	addingSoftIgnoreButton = true
+	local info = UIDropDownMenu_CreateInfo()
+	info.text = "Ignore +"
+	info.value = CF.SOFT_IGNORE_BUTTON
+	info.notCheckable = 1
+	info.func = SoftIgnoreMenuClick
+	UIDropDownMenu_AddButton(info, level)
+	addingSoftIgnoreButton = false
+end
+
+function CF.EnsureSoftIgnoreMenu()
+	if softIgnoreMenuHooked or type(hooksecurefunc) ~= "function" then
+		return softIgnoreMenuHooked
+	end
+	softIgnoreMenuHooked = true
+	-- Append after Blizzard's IGNORE while the FRIEND menu is built, without
+	-- mutating UnitPopupMenus (which taints Target / other secure actions).
+	hooksecurefunc("UIDropDownMenu_AddButton", function(info, level)
+		if addingSoftIgnoreButton then return end
+		if level ~= nil and level ~= 1 then return end
+		if type(info) ~= "table" or info.value ~= "IGNORE" then return end
+		local dd = _G.UIDROPDOWNMENU_OPEN_MENU or _G.UIDROPDOWNMENU_INIT_MENU
+		if not dd or dd.which ~= "FRIEND" then return end
+		AppendSoftIgnoreButton(level or 1)
+	end)
 	return true
 end
 

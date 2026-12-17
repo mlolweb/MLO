@@ -60,6 +60,16 @@ local catalog = {
 		defaultEnabled = false,
 		conflicts = { "InterruptBar" },
 	},
+	{
+		id = "nameplates",
+		addon = "MLO_Nameplates",
+		name = "Nameplates",
+		category = "Interface",
+		desc = "Keeps your nameplates above the characters at any camera distance.",
+		icon = "Interface\\Icons\\Ability_Hunter_MarkedForDeath",
+		defaultEnabled = false,
+		conflicts = { "NameplatesX", "NameplatesX-Lite", "TidyPlates", "TidyPlates_Neon", "TidyPlates_Grey", "NovaPlates" },
+	},
 }
 
 local byId = {}
