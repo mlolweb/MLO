@@ -54,7 +54,19 @@ local talentByName = {}
 local talentTree = {}
 local talentOrder = {}
 local talentDirty = false
+local talentTouch = {}
+local talentSeen = {}
+local guidToken = {}
 local pendingGUID
+local pendingToken
+local pendingName
+local pendingSnap
+local pendingAt = 0
+local lastNotify = -1000
+local lastTalentName
+local lastSentName
+local forceTarget = false
+local forceMouse = false
 local loaded = false
 local saveElapsed = 0
 local running = false
@@ -270,29 +282,33 @@ local function PlaceIcon(info, plate, size, class)
 	return 0
 end
 
-local function Dominant(spec)
-	local a, b, c = spec:match("^(%d+)/(%d+)/(%d+)$")
-	a, b, c = tonumber(a) or 0, tonumber(b) or 0, tonumber(c) or 0
-	if a == 0 and b == 0 and c == 0 then return end
-	local best, pts = 1, a
-	if b > pts then best, pts = 2, b end
-	if c > pts then best, pts = 3, c end
-	return best
-end
-
 local SHORT_SPEC = { ["Feral Combat"] = "Feral" }
 
 local function ShortSpec(name)
 	return SHORT_SPEC[name] or name
 end
 
-local function TalentLabel(name, spec)
+local ForgetTalent
+
+local function TreeFits(class, tree)
+	if type(tree) ~= "string" or tree == "" then return true end
+	if type(class) ~= "string" or not TREES[class] then return true end
+	local list = TREES[class]
+	local shown = ShortSpec(tree)
+	local i
+	for i = 1, #list do
+		if list[i] == tree or list[i] == shown then return true end
+	end
+	return false
+end
+
+local function TalentText(name, spec)
+	local class = byName[name]
+	local tree = talentTree[name]
+	if not TreeFits(class, tree) then return nil end
 	if db and db.talentMode == "spec" then
-		local tree = talentTree[name]
 		if type(tree) == "string" and tree ~= "" then return ShortSpec(tree) end
-		local trees = TREES[byName[name] or ""]
-		local idx = Dominant(spec)
-		if trees and idx and trees[idx] then return ShortSpec(trees[idx]) end
+		return nil
 	end
 	return spec
 end
@@ -301,8 +317,18 @@ local function PlaceTalents(info, plate)
 	local fs = info.talentFs
 	local key = db and db.talents and Norm(ReadName(info))
 	local spec = key and talentByName[key]
-	if not spec then
-		if fs then fs:Hide() end
+	local class = key and byName[key]
+	local tree = key and talentTree[key]
+	if key and spec and class and type(tree) == "string" and tree ~= "" and not TreeFits(class, tree) then
+		ForgetTalent(key)
+		spec = nil
+	end
+	local label = spec and TalentText(key, spec)
+	if not label then
+		if fs then
+			fs:SetText("")
+			fs:Hide()
+		end
 		return
 	end
 	if not fs and info.health and info.health.CreateFontString then
@@ -316,7 +342,7 @@ local function PlaceTalents(info, plate)
 	end
 	if not fs then return end
 	fs:SetFont("Fonts\\FRIZQT__.TTF", TALENT_SIZE, "OUTLINE")
-	fs:SetText(TalentLabel(key, spec))
+	fs:SetText(label)
 	fs:SetTextColor(0.75, 0.75, 0.75)
 	fs:ClearAllPoints()
 	local parent = info.health or info.nameFs or plate
@@ -521,81 +547,278 @@ local function RememberTalent(name, spec, tree)
 		if old and old ~= name then
 			talentByName[old] = nil
 			talentTree[old] = nil
+			talentTouch[old] = nil
+			talentSeen[old] = nil
 		end
 	end
 	talentDirty = true
 	return true
 end
 
+ForgetTalent = function(name)
+	if not name or not talentByName[name] then return end
+	talentByName[name] = nil
+	talentTree[name] = nil
+	talentTouch[name] = nil
+	talentSeen[name] = nil
+	local i
+	for i = #talentOrder, 1, -1 do
+		if talentOrder[i] == name then table.remove(talentOrder, i) end
+	end
+	talentDirty = true
+end
+
+-- One inspect at a time. A same-frame answer is the previous player; the real one follows.
+local INSPECT_GAP = 0.75
+local INSPECT_WAIT = 2
+local INSPECT_ECHO = 0.1
+local TALENT_FRESH = 2
+-- Long enough for one inspect slot per person in a raid before the mark expires.
+local SEEN_FOR = 120
+
 local function InspectShown()
 	local frame = _G.InspectFrame
 	return frame and frame.IsShown and frame:IsShown()
 end
 
+local function FinishPending()
+	pendingGUID, pendingToken, pendingName = nil, nil, nil
+end
+
 local function ReleaseInspect()
-	pendingGUID = nil
+	FinishPending()
 	if InspectShown() then return end
 	if ClearInspectPlayer then ClearInspectPlayer() end
 end
 
-local function RequestTalents()
-	if not running or not db or not db.styleEnabled or not db.talents then return end
-	if InspectShown() then return end
-	if not UnitExists or not UnitExists("target") or not UnitIsPlayer or not UnitIsPlayer("target") then return end
-	if CanInspect and not CanInspect("target") then return end
-	if not NotifyInspect then return end
-	ReleaseInspect()
-	pendingGUID = UnitGUID and UnitGUID("target") or true
-	NotifyInspect("target")
-end
-
-local function ReadTalents()
-	if not db or not db.talents or not GetTalentTabInfo then return end
-	if not UnitExists or not UnitExists("target") or not UnitIsPlayer or not UnitIsPlayer("target") then return end
-	local guid = UnitGUID and UnitGUID("target")
-	if pendingGUID and guid and pendingGUID ~= true and guid ~= pendingGUID then return end
-	local group = GetActiveTalentGroup and GetActiveTalentGroup(true) or nil
-	local n1, _, a = GetTalentTabInfo(1, true, false, group)
-	local n2, _, b = GetTalentTabInfo(2, true, false, group)
-	local n3, _, c = GetTalentTabInfo(3, true, false, group)
-	if not n1 or a == nil or b == nil or c == nil then return end
+local function ReadSpec(inspecting)
+	if not GetTalentTabInfo then return end
+	local group = GetActiveTalentGroup and GetActiveTalentGroup(inspecting and true or false) or nil
+	local n1, _, a = GetTalentTabInfo(1, inspecting and true or false, false, group)
+	local n2, _, b = GetTalentTabInfo(2, inspecting and true or false, false, group)
+	local n3, _, c = GetTalentTabInfo(3, inspecting and true or false, false, group)
+	if a == nil or b == nil or c == nil then return end
 	a, b, c = tonumber(a) or 0, tonumber(b) or 0, tonumber(c) or 0
+	local total = a + b + c
 	local spec = a .. "/" .. b .. "/" .. c
+	if total == 0 then return spec, nil, 0 end
 	local best, pts = 1, a
 	if b > pts then best, pts = 2, b end
 	if c > pts then best, pts = 3, c end
 	local names = { n1, n2, n3 }
-	local tree = (a + b + c > 0) and names[best] or nil
-	local name = UnitName("target")
+	return spec, names[best], total
+end
+
+local function CanRead(unit)
+	if not unit or not UnitExists or not UnitExists(unit) then return false end
+	if UnitIsUnit and UnitIsUnit(unit, "player") then return false end
+	if not UnitIsPlayer or not UnitIsPlayer(unit) then return false end
+	if CanInspect and not CanInspect(unit) then return false end
+	if CheckInteractDistance and not CheckInteractDistance(unit, 1) then return false end
+	return true
+end
+
+local function ReadSelf(force)
+	if not running or not db or not db.styleEnabled or not db.talents then return end
+	if not UnitName then return end
+	local name = Norm(UnitName("player"))
+	if not name then return end
+	if not force and talentTouch[name] and (Now() - talentTouch[name]) < TALENT_FRESH then return end
+	local spec, tree, total = ReadSpec(false)
+	if not spec or total == 0 then
+		talentTouch[name] = Now()
+		return
+	end
 	RememberTalent(name, spec, tree)
-	pendingGUID = nil
+	talentTouch[name] = Now()
 	Push(name)
 end
 
--- One full-alpha plate is the current target even when its caption is not the unit name.
-local function FullAlphaName()
-	if not plates then return nil end
-	local found, n = nil, 0
-	local plate, st
-	for plate, st in pairs(plates) do
-		if plate:IsShown() and plate.GetAlpha and (plate:GetAlpha() or 0) > 0.99 then
-			n = n + 1
-			found = PlateName(st)
-		end
+local function NoteUnit(unit)
+	if not running or not db or not db.styleEnabled or not db.talents then return end
+	if UnitIsUnit and UnitIsUnit(unit, "player") then
+		ReadSelf(false)
+		return
 	end
-	if n == 1 then return found end
+	local name = UnitName and Norm(UnitName(unit))
+	local now = Now()
+	if name and talentTouch[name] and (now - talentTouch[name]) < TALENT_FRESH and talentSeen[name] and (now - talentSeen[name]) < 1 then
+		return
+	end
+	if not CanRead(unit) then return end
+	name = Norm(UnitName(unit))
+	if not name then return end
+	talentSeen[name] = now
+	local guid = UnitGUID and UnitGUID(unit)
+	if guid then guidToken[guid] = unit end
 end
 
-local function HighlightName()
-	if not plates then return nil end
-	local plate, st
-	for plate, st in pairs(plates) do
-		local info = st.style
-		local hi = info and info.highlight
-		if info and plate:IsShown() and hi and hi.IsShown and hi:IsShown() then
-			return PlateName(st)
+local function Consider(unit, pri, needSeen, bestUnit, bestName, bestAge, bestPri)
+	if not CanRead(unit) then return bestUnit, bestName, bestAge, bestPri end
+	local name = Norm(UnitName(unit))
+	if not name then return bestUnit, bestName, bestAge, bestPri end
+	if needSeen then
+		local seen = talentSeen[name]
+		if not seen or (Now() - seen) > SEEN_FOR then return bestUnit, bestName, bestAge, bestPri end
+	end
+	local age = talentTouch[name] and (Now() - talentTouch[name]) or 100000
+	if age < TALENT_FRESH then return bestUnit, bestName, bestAge, bestPri end
+	if not bestAge or age > bestAge or (age == bestAge and pri > bestPri) then
+		return unit, name, age, pri
+	end
+	return bestUnit, bestName, bestAge, bestPri
+end
+
+local function BeginInspect(unit, name)
+	local guid = UnitGUID and UnitGUID(unit)
+	if UnitGUID and not guid then return end
+	local snap = ReadSpec(true)
+	ReleaseInspect()
+	pendingGUID = guid
+	pendingToken = unit
+	pendingName = name
+	pendingSnap = snap or ""
+	pendingAt = Now()
+	lastNotify = pendingAt
+	lastSentName = name
+	NotifyInspect(unit)
+end
+
+local function IndexAll()
+	RebuildTokens()
+	Clear(guidToken)
+	local i
+	for i = 1, #tokens do
+		local u = tokens[i]
+		if UnitExists and UnitExists(u) and UnitGUID then
+			local g = UnitGUID(u)
+			if g then guidToken[g] = u end
 		end
 	end
+end
+
+local function HasValues(unit)
+	if not UnitExists or not UnitExists(unit) or not UnitIsPlayer or not UnitIsPlayer(unit) then return true end
+	local name = Norm(UnitName(unit))
+	if not name then return true end
+	return talentByName[name] ~= nil
+end
+
+local function TargetBlocks()
+	if not UnitExists or not UnitExists("target") then return false end
+	if not UnitIsPlayer or not UnitIsPlayer("target") then return false end
+	if UnitIsUnit and UnitIsUnit("target", "player") then return false end
+	local name = Norm(UnitName("target"))
+	return not name or talentByName[name] == nil
+end
+
+local function SameRequest(unit, name, now)
+	return pendingToken == unit and pendingName == name and (now - pendingAt) < INSPECT_WAIT
+end
+
+local function SentRecently(name, now)
+	return lastSentName == name and (now - lastNotify) < INSPECT_GAP
+end
+
+local function PumpTalents()
+	if not running or not db or not db.styleEnabled or not db.talents then return end
+	if InspectShown() or not NotifyInspect then return end
+	local now = Now()
+	local wantTarget = CanRead("target") and (forceTarget or not HasValues("target"))
+	if not CanRead("target") and (not UnitExists or not UnitExists("target") or not UnitIsPlayer or not UnitIsPlayer("target")) then
+		forceTarget = false
+	end
+	if wantTarget then
+		local name = Norm(UnitName("target"))
+		if name and SameRequest("target", name, now) then
+			forceTarget = false
+			return
+		end
+		if name and not (HasValues("target") and SentRecently(name, now)) then
+			if pendingToken then FinishPending() end
+			forceTarget = false
+			BeginInspect("target", name)
+			return
+		end
+		forceTarget = false
+	end
+	if pendingToken then
+		if (now - pendingAt) < INSPECT_WAIT then return end
+		ReleaseInspect()
+	end
+	if TargetBlocks() then
+		forceMouse = false
+		return
+	end
+	if CanRead("mouseover") and (forceMouse or not HasValues("mouseover")) then
+		local name = Norm(UnitName("mouseover"))
+		if name and SameRequest("mouseover", name, now) then
+			forceMouse = false
+			return
+		end
+		if name and not (HasValues("mouseover") and SentRecently(name, now)) then
+			if pendingToken then FinishPending() end
+			forceMouse = false
+			BeginInspect("mouseover", name)
+			return
+		end
+	end
+	forceMouse = false
+	if (now - lastNotify) < INSPECT_GAP then return end
+	local unit, name, age, pri
+	local i
+	for i = 1, #tokens do
+		local u = tokens[i]
+		if u ~= "mouseover" and u ~= "target" and u ~= "player" and u ~= "pet" then
+			unit, name, age, pri = Consider(u, 0, true, unit, name, age, pri)
+		end
+	end
+	if unit then BeginInspect(unit, name) end
+end
+
+local function DropIfMoved()
+	if not pendingToken or not pendingGUID or not pendingName then return end
+	local guid = UnitGUID and UnitGUID(pendingToken)
+	local name = UnitName and Norm(UnitName(pendingToken))
+	if guid ~= pendingGUID or name ~= pendingName then FinishPending() end
+end
+
+local function AcceptTalent(name, spec, tree)
+	RememberTalent(name, spec, tree)
+	talentTouch[name] = Now()
+	lastTalentName = name
+	FinishPending()
+	Push(name)
+end
+
+local function ReadTalents()
+	local unit = pendingToken
+	if not unit or not pendingName or not pendingGUID then return end
+	if InspectShown() then
+		FinishPending()
+		return
+	end
+	local guid = UnitGUID and UnitGUID(unit)
+	local name = UnitName and Norm(UnitName(unit))
+	if guid ~= pendingGUID or name ~= pendingName then
+		FinishPending()
+		return
+	end
+	if not UnitExists or not UnitExists(unit) or not UnitIsPlayer or not UnitIsPlayer(unit) then return end
+	local spec, tree, total = ReadSpec(true)
+	if not spec then return end
+	if total == 0 then
+		if (Now() - pendingAt) >= INSPECT_WAIT then FinishPending() end
+		return
+	end
+	local snap = pendingSnap or ""
+	local knownSnap = snap ~= "" and snap ~= "0/0/0"
+	local elapsed = Now() - pendingAt
+	-- The same-frame reply is still the previous player. A later reply is this one.
+	if elapsed < INSPECT_ECHO and (not knownSnap or (spec == snap and name ~= lastTalentName)) then
+		return
+	end
+	AcceptTalent(name, spec, tree)
 end
 
 local function Learn(name, class, guid, also, trusted)
@@ -618,14 +841,9 @@ local function ScanUnits()
 			local name = UnitName(u)
 			local _, class = UnitClass(u)
 			local guid = UnitGUID and UnitGUID(u) or nil
-			local plateName
-			-- Only the target's plate is the full-alpha one. The target's target must not borrow it.
-			if u == "target" then plateName = FullAlphaName() end
-			if u == "mouseover" then plateName = HighlightName() or plateName end
-			Learn(name, class, guid, plateName, true)
-			-- Plates already on screen still need a paint if this name was learned earlier.
+			-- A unit's class is stored under that unit's name only.
+			Learn(name, class, guid, nil, true)
 			Push(name)
-			if plateName then Push(plateName) end
 		end
 	end
 end
@@ -651,6 +869,7 @@ end
 
 function S.Stop()
 	running = false
+	ReleaseInspect()
 	SaveCache()
 	EachPlate(function(plate, st)
 		local info = st.style
@@ -673,7 +892,10 @@ function S.Refresh()
 	EachPlate(function(plate, st)
 		if plate:IsShown() then UpdatePlate(plate, st) end
 	end)
-	RequestTalents()
+	if db and db.talents then
+		IndexAll()
+		PumpTalents()
+	end
 end
 
 function S.Tick(elapsed, map)
@@ -701,6 +923,10 @@ function S.Tick(elapsed, map)
 			if NP.ApplyIconShift then NP.ApplyIconShift(plate, st) end
 		end
 	end)
+	if db.talents then
+		IndexAll()
+		PumpTalents()
+	end
 	if not db.classIcon then return end
 	ScanUnits()
 end
@@ -809,7 +1035,12 @@ local CLASS_BY_SPELLNAME = {
 }
 
 local function OnCombat(timestamp, sub, srcGUID, srcName, srcFlags, _, _, _, spellId, spellName)
-	if not running or not db or not db.classIcon then return end
+	if not running or not db or not db.styleEnabled then return end
+	if db.talents and type(srcGUID) == "string" then
+		local token = guidToken[srcGUID]
+		if token and (not UnitGUID or UnitGUID(token) == srcGUID) then NoteUnit(token) end
+	end
+	if not db.classIcon then return end
 	if type(sub) ~= "string" or type(srcName) ~= "string" then return end
 	if not sub:find("SPELL_", 1, true) and not sub:find("RANGE_", 1, true) then return end
 	local band = bit and bit.band
@@ -844,6 +1075,9 @@ if ev.RegisterEvent then
 	ev:RegisterEvent("RAID_ROSTER_UPDATE")
 	ev:RegisterEvent("ARENA_OPPONENT_UPDATE")
 	ev:RegisterEvent("INSPECT_TALENT_READY")
+	ev:RegisterEvent("PLAYER_TALENT_UPDATE")
+	ev:RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED")
+	ev:RegisterEvent("CHARACTER_POINTS_CHANGED")
 	ev:RegisterEvent("PLAYER_LOGOUT")
 	ev:SetScript("OnEvent", function(_, event, ...)
 		if event == "PLAYER_LOGOUT" then
@@ -852,15 +1086,28 @@ if ev.RegisterEvent then
 		end
 		if not running or not db or not db.styleEnabled then return end
 		if event == "INSPECT_TALENT_READY" then
+			DropIfMoved()
 			ReadTalents()
 			return
 		end
-		if event == "PLAYER_TARGET_CHANGED" then RequestTalents() end
-		if not db.classIcon then return end
+		if event == "PLAYER_TALENT_UPDATE" or event == "ACTIVE_TALENT_GROUP_CHANGED" or event == "CHARACTER_POINTS_CHANGED" then
+			ReadSelf(true)
+			return
+		end
+		DropIfMoved()
+		if event == "PLAYER_TARGET_CHANGED" then
+			forceTarget = true
+			NoteUnit("target")
+		end
+		if event == "UPDATE_MOUSEOVER_UNIT" then
+			forceMouse = true
+			NoteUnit("mouseover")
+		end
 		if event == "COMBAT_LOG_EVENT_UNFILTERED" then
 			OnCombat(...)
-		else
+		elseif db.classIcon then
 			ScanUnits()
 		end
+		if db.talents then PumpTalents() end
 	end)
 end

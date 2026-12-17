@@ -35,7 +35,7 @@ local function StyleTab()
 		{ type = "range", key = "iconSize", label = "Class icon size", min = 12, max = 40, step = 1,
 			disabled = function(p) return StyleOff(p) or not p:Get("classIcon") end },
 		{ type = "toggle", key = "talents", label = "Talents",
-			desc = "Shows the target's talents on their nameplate.",
+			desc = "Shows talents for your target and the unit under your cursor, and refreshes them when that player is seen again.",
 			disabled = StyleOff },
 		{ type = "select", key = "talentMode", label = "Talent text", indent = 16,
 			desc = "Talent points shows 0/57/0. Specialization shows the tree with the most points, such as Restoration or Enhancement. An even split uses the earlier tree.",
