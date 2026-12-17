@@ -187,6 +187,28 @@ end
 ---------------------------------------------------------------------------
 -- window
 ---------------------------------------------------------------------------
+-- Screen position of the title-bar corner, in UIParent coordinates.
+local function ScreenTopLeft()
+	local left, top = frame:GetLeft(), frame:GetTop()
+	if not left or not top then return end
+	local scale = frame:GetEffectiveScale() or 1
+	local pScale = UIParent:GetEffectiveScale() or 1
+	if pScale == 0 then pScale = 1 end
+	return left * scale / pScale, top * scale / pScale
+end
+
+-- Re-anchor from the top-left so changing height keeps the title bar put.
+-- Pass coords captured before SetUserPlaced(false); that call can restore the center anchor.
+local function AnchorTopLeft(left, top)
+	if not left or not top then
+		left, top = ScreenTopLeft()
+	end
+	if not left or not top then return end
+	frame:SetUserPlaced(false)
+	frame:ClearAllPoints()
+	frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+end
+
 local function SavePosition()
 	local point, _, relPoint, x, y = frame:GetPoint(1)
 	local w = ns.db.global.window
@@ -255,14 +277,34 @@ local function MinimizeButton(parent)
 	b.text = T.Text(b, 16, C.dim)
 	b.text:SetPoint("CENTER", 0, 2)
 	b.text:SetText("_")
+	b.glyph = CreateFrame("Frame", nil, b)
+	b.glyph:SetWidth(9)
+	b.glyph:SetHeight(9)
+	b.glyph:SetPoint("CENTER", 0, 0)
+	b.glyph:EnableMouse(false)
+	b.glyph.edges = {
+		T.Tex(b.glyph, "OVERLAY", C.dim),
+		T.Tex(b.glyph, "OVERLAY", C.dim),
+		T.Tex(b.glyph, "OVERLAY", C.dim),
+		T.Tex(b.glyph, "OVERLAY", C.dim),
+	}
+	b.glyph.edges[1]:SetPoint("TOPLEFT"); b.glyph.edges[1]:SetPoint("TOPRIGHT"); b.glyph.edges[1]:SetHeight(1)
+	b.glyph.edges[2]:SetPoint("BOTTOMLEFT"); b.glyph.edges[2]:SetPoint("BOTTOMRIGHT"); b.glyph.edges[2]:SetHeight(1)
+	b.glyph.edges[3]:SetPoint("TOPLEFT"); b.glyph.edges[3]:SetPoint("BOTTOMLEFT"); b.glyph.edges[3]:SetWidth(1)
+	b.glyph.edges[4]:SetPoint("TOPRIGHT"); b.glyph.edges[4]:SetPoint("BOTTOMRIGHT"); b.glyph.edges[4]:SetWidth(1)
+	b.glyph:Hide()
 	b:SetScript("OnEnter", function(self)
 		self.bg:SetVertexColor(1, 1, 1, 0.12)
 		self.text:SetTextColor(1, 1, 1)
-		T.Tooltip(self, "Minimize", "Collapse or expand the window (same as double-clicking the title bar).")
+		local i
+		for i = 1, 4 do self.glyph.edges[i]:SetVertexColor(1, 1, 1, 1) end
+		T.Tooltip(self, compact and "Expand" or "Minimize", "Collapse or expand the window (same as double-clicking the title bar).")
 	end)
 	b:SetScript("OnLeave", function(self)
 		self.bg:SetVertexColor(1, 1, 1, 0)
 		self.text:SetTextColor(unpack(C.dim))
+		local i
+		for i = 1, 4 do self.glyph.edges[i]:SetVertexColor(unpack(C.dim)) end
 		T.HideTooltip()
 	end)
 	b:SetScript("OnClick", function()
@@ -323,7 +365,8 @@ function Win.Build()
 	end)
 	header:SetScript("OnDragStop", function()
 		frame:StopMovingOrSizing()
-		frame:SetUserPlaced(false)
+		local left, top = ScreenTopLeft()
+		AnchorTopLeft(left, top)
 		headerDragged = true
 		SavePosition()
 	end)
@@ -374,7 +417,7 @@ function Win.Build()
 	T.OnAccent(compactBtn, function(self, r, g, b) self:SetBackdropBorderColor(r, g, b, 1) end)
 	compactBtn:SetScript("OnEnter", function(self)
 		self:SetBackdropColor(unpack(C.widgetHover))
-		T.Tooltip(self, "Drag mode", "Click to lock icon positions and restore the window. You can also click the title bar.")
+		T.Tooltip(self, self.tipTitle or "Drag mode", self.tipText or "Click to lock icon positions and restore the window. You can also click the title bar.")
 	end)
 	compactBtn:SetScript("OnLeave", function(self)
 		self:SetBackdropColor(unpack(C.widget))
@@ -451,6 +494,7 @@ function Win.Build()
 	frame:SetScript("OnShow", function()
 		PlaySound("igCharacterInfoOpen")
 		if dirty then dirty = false; Win.RefreshAll() end
+		MLO:SendMessage("MLO_WindowShown")
 	end)
 	frame:SetScript("OnHide", function()
 		PlaySound("igCharacterInfoClose")
@@ -462,6 +506,7 @@ function Win.Build()
 			Win.SetCompactHeader(false)
 			if type(dismiss) == "function" then U.SafeCall(dismiss) end
 		end
+		MLO:SendMessage("MLO_WindowHidden")
 	end)
 	tinsert(UISpecialFrames, "MLOMainFrame")
 
@@ -561,6 +606,7 @@ function Win.Select(id)
 	StyleAllRows()
 	ns.Renderer.Render(a)
 	UpdateBanner()
+	MLO:SendMessage("MLO_WindowPage", selected)
 end
 
 function Win.Open(id, tabId)
@@ -601,10 +647,28 @@ function Win.GetCompactMode()
 	return compact
 end
 
+local DRAG_TIP = "Click to lock icon positions and restore the window. You can also click the title bar."
+
+local function ShowDragButton(opts, already)
+	if not compactBtn then return end
+	opts = opts or {}
+	if opts.label then
+		compactBtn.text:SetText(opts.label)
+	elseif not already then
+		compactBtn.text:SetText("Toggle drag mode")
+	end
+	if opts.tipTitle or not already then
+		compactBtn.tipTitle = opts.tipTitle or "Drag mode"
+		compactBtn.tipText = opts.tipText or DRAG_TIP
+	end
+	compactBtn:Show()
+end
+
 -- Collapse to the top title bar. opts.mode = "drag" | "window" (default "drag").
 -- Drag mode: centered toggle button; single-click title/button calls opts.onToggle.
 -- Window mode: title stays; double-click title bar expands (no button).
 -- opts.onDismiss runs if Esc / x closes while compact.
+-- opts.label, opts.tipTitle and opts.tipText replace the center button text.
 function Win.SetCompactHeader(on, opts)
 	Win.Build()
 	opts = opts or {}
@@ -618,10 +682,7 @@ function Win.SetCompactHeader(on, opts)
 		compactDismiss = nil
 	end
 	if compact == want then
-		if want == "drag" and compactBtn then
-			if opts.label then compactBtn.text:SetText(opts.label) end
-			compactBtn:Show()
-		end
+		if want == "drag" then ShowDragButton(opts, true) end
 		return
 	end
 	compact = want
@@ -634,13 +695,14 @@ function Win.SetCompactHeader(on, opts)
 		if want == "drag" then
 			header.title:Hide()
 			header.version:Hide()
-			if opts.label then compactBtn.text:SetText(opts.label) else compactBtn.text:SetText("Toggle drag mode") end
-			compactBtn:Show()
+			ShowDragButton(opts, false)
 		else
 			header.title:Show()
 			header.version:Show()
 			compactBtn:Hide()
 		end
+		local left, top = ScreenTopLeft()
+		AnchorTopLeft(left, top)
 		frame:SetHeight(COMPACT_H)
 		frame:Show()
 	else
@@ -651,9 +713,23 @@ function Win.SetCompactHeader(on, opts)
 		content:Show()
 		sline:Show()
 		hline:Show()
+		local left, top = ScreenTopLeft()
+		AnchorTopLeft(left, top)
 		frame:SetHeight(HEIGHT)
 		UpdateBanner()
 	end
+	MLO:SendMessage("MLO_WindowCompact", compact or false)
+	if header and header.minimize then
+		local collapsed = compact and true or false
+		if collapsed then
+			header.minimize.text:Hide()
+			header.minimize.glyph:Show()
+		else
+			header.minimize.text:Show()
+			header.minimize.glyph:Hide()
+		end
+	end
+	if ns.db then SavePosition() end
 end
 
 function Win.RefreshAll()

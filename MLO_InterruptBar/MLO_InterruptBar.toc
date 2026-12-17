@@ -1,0 +1,14 @@
+## Interface: 30300
+## Title: MLO |cff69ccf0Interrupt Bar|r
+## Notes: Enemy interrupt and cooldown bar for MLO (LoadOnDemand).
+## Author: Sorcher @ Icecrown
+## Version: 1.0
+## Dependencies: MLO
+## LoadOnDemand: 1
+## X-Category: Utility
+
+Spells.lua
+Bar.lua
+Tracker.lua
+List.lua
+MLO_interruptbar.lua

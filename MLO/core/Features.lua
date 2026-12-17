@@ -50,6 +50,16 @@ local catalog = {
 		defaultEnabled = false,
 		conflicts = { "SnowfallKeyPress" },
 	},
+	{
+		id = "interruptbar",
+		addon = "MLO_InterruptBar",
+		name = "Interrupt Bar",
+		category = "Combat",
+		desc = "Enemy interrupt and cooldown icons after a hostile player casts a tracked spell.",
+		icon = "Interface\\Icons\\Ability_Kick",
+		defaultEnabled = false,
+		conflicts = { "InterruptBar" },
+	},
 }
 
 local byId = {}

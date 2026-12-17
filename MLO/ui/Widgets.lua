@@ -297,14 +297,82 @@ local function RangeText(e, v)
 	return format("%." .. Decimals(e.step) .. "f", v)
 end
 
+local INF_BLUE = { 0.25, 0.62, 1 }
+
+local function RangeHi(e)
+	local hi = e.max or 1
+	if e.infinity then hi = hi + (e.step or 1) end
+	return hi
+end
+
+local function RangeIsInfinite(e, v)
+	if not e or not e.infinity then return false end
+	local step = e.step or 1
+	return tonumber(v) and v >= (RangeHi(e) - step * 0.5)
+end
+
 local function RangeSnap(e, v)
-	local lo, hi, step = e.min or 0, e.max or 1, e.step
+	local lo, hi, step = e.min or 0, RangeHi(e), e.step
 	if step and step > 0 then v = lo + floor((v - lo) / step + 0.5) * step end
 	v = floor(v * 10000 + 0.5) / 10000
 	if v < lo then v = lo elseif v > hi then v = hi end
 	return v
 end
 W.RangeSnap = RangeSnap
+
+local function PaintInfinity(mark, lit)
+	if not mark then return end
+	if lit then
+		mark:SetTextColor(INF_BLUE[1], INF_BLUE[2], INF_BLUE[3], 1)
+	else
+		mark:SetTextColor(unpack(C.dim))
+	end
+end
+
+-- The 3.3.5 game font has no infinity glyph, so use a Windows symbol font when it is there.
+local function MakeInfinity(parent)
+	local fs = parent:CreateFontString(nil, "OVERLAY")
+	fs:SetFont(T.FONT, 16, "")
+	local function tryFont(path)
+		local ok, loaded = pcall(fs.SetFont, fs, path, 16, "")
+		return ok and loaded
+	end
+	if not tryFont("C:\\Windows\\Fonts\\seguisym.ttf") and not tryFont("C:\\Windows\\Fonts\\segoeui.ttf") then
+		fs:SetFont(T.FONT, 16, "")
+	end
+	fs:SetText("∞")
+	fs:SetTextColor(unpack(C.dim))
+	fs:Hide()
+	return fs
+end
+
+local function LayoutSlider(f)
+	local e = f.entry
+	local s = f.slider
+	s:ClearAllPoints()
+	s:SetPoint("TOPLEFT", 0, -20)
+	if e and e.infinity and f.inf then
+		s:SetPoint("TOPRIGHT", -18, -20)
+		f.inf:ClearAllPoints()
+		f.inf:SetPoint("LEFT", s, "RIGHT", 4, 0)
+		f.inf:Show()
+	else
+		s:SetPoint("TOPRIGHT", 0, -20)
+		if f.inf then f.inf:Hide() end
+	end
+end
+
+local function ShowRangeValue(f, v)
+	local e = f.entry
+	local infinite = RangeIsInfinite(e, v)
+	if infinite then
+		f.edit:Hide()
+	else
+		f.edit:Show()
+		if not f.edit.hasFocus then f.edit:SetText(RangeText(e, v)) end
+	end
+	if f.inf then PaintInfinity(f.inf, infinite) end
+end
 
 Types.range = {
 	create = function(parent)
@@ -340,6 +408,7 @@ Types.range = {
 		s:SetPoint("TOPLEFT", 0, -20)
 		s:SetPoint("TOPRIGHT", 0, -20)
 		s:EnableMouseWheel(false)
+		f.inf = MakeInfinity(f)
 		s.track = T.Tex(s, "BACKGROUND", C.widget)
 		s.track:SetHeight(4); s.track:SetPoint("LEFT"); s.track:SetPoint("RIGHT")
 		s.thumb = s:CreateTexture(nil, "OVERLAY")
@@ -358,7 +427,7 @@ Types.range = {
 			if f.lock or not f.entry then return end
 			local e = f.entry
 			local v = RangeSnap(e, value)
-			f.edit:SetText(RangeText(e, v))
+			ShowRangeValue(f, v)
 			if e.live == false then f.pendingValue = v return end
 			if v ~= f.lastValue then
 				f.lastValue = v
@@ -387,8 +456,9 @@ Types.range = {
 		f.edit:SetPoint("TOPRIGHT", -gap, 1)
 		f.label:SetWidth(max(width - 64 - gap, 40))
 		f.label:SetText(Label(e, f.adapter))
+		LayoutSlider(f)
 		f.lock = true
-		f.slider:SetMinMaxValues(e.min or 0, e.max or 1)
+		f.slider:SetMinMaxValues(e.min or 0, RangeHi(e))
 		f.slider:SetValueStep(e.step or 0.01)
 		f.lock = false
 	end,
@@ -400,7 +470,8 @@ Types.range = {
 		f.lock = true
 		f.slider:SetValue(v)
 		f.lock = false
-		if not f.edit.hasFocus then f.edit:SetText(RangeText(e, v)) end
+		LayoutSlider(f)
+		ShowRangeValue(f, v)
 		local w = f:GetWidth() or 200
 		local cw = ApplyCollision(f, "topright")
 		local gap = cw > 0 and (cw + 4) or 0
@@ -668,6 +739,12 @@ Types.execute = {
 		f:SetWidth(width)
 		f.button.text:SetText(Label(f.entry, f.adapter))
 		f.button:SetWidth(min(width, max(110, f.button.text:GetStringWidth() + 30)))
+		f.button:ClearAllPoints()
+		if f.entry and f.entry.align == "right" then
+			f.button:SetPoint("TOPRIGHT", 0, 0)
+		else
+			f.button:SetPoint("TOPLEFT", 0, 0)
+		end
 	end,
 	refresh = function() end,
 }
