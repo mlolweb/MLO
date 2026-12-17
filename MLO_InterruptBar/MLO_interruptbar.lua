@@ -15,7 +15,7 @@ local function LockEntry()
 		key = "lock",
 		width = "half",
 		label = "Lock bar",
-		desc = "Hides the placement bar. Live cooldown icons still show. Unlocked, the placement bar shows while this page is open or the MLO window is minimized.",
+		desc = "When locked, only live cooldown icons show. When unlocked, the placement bar is visible while this page is open (or while MLO is minimized).",
 	}
 end
 
@@ -25,7 +25,7 @@ local function TestEntry()
 		width = "half",
 		align = "right",
 		label = "Test mode",
-		desc = "Unlocks the bar and shows enabled spells for 60 seconds. The window collapses to a Test mode button. Closing the window or locking the bar stops it.",
+		desc = "Unlock the bar and show your enabled spells for 60 seconds so you can check the layout. Lock the bar or close the window to stop.",
 		func = function()
 			if IB.Bar and IB.Bar.ToggleHoldTest then IB.Bar.ToggleHoldTest() end
 		end,
@@ -38,12 +38,13 @@ local function BarSettings()
 		TestEntry(),
 		{ type = "range", key = "scale", label = "Scale", min = 0.5, max = 2.5, step = 0.05,
 			desc = "Size of the bar and its icons." },
-		{ type = "range", key = "opacity", label = "Opacity", min = 0.2, max = 1, step = 0.05, isPercent = true },
+		{ type = "range", key = "opacity", label = "Opacity", min = 0.2, max = 1, step = 0.05, isPercent = true,
+			desc = "Transparency of the bar and icons." },
 		{ type = "range", key = "rows", label = "Rows", min = 1, max = 5, step = 1,
-			desc = "How many lines the bar uses. Icons past this many rows stay hidden." },
+			desc = "How many rows of icons to show. Extra icons beyond that are hidden." },
 		{ type = "range", key = "perRow", label = "Icons per row", min = 1, max = 20, step = 1,
 			infinity = true,
-			desc = "How many icons pack along the grow direction before the next line. To select all spells, max the slider. They are split across the rows.",
+			desc = "How many icons fit on one row before the next row starts. Max the slider to use every enabled spell.",
 			get = function(p)
 				local v = p.db and tonumber(p.db.perRow)
 				if v == 0 then return 21 end
@@ -55,9 +56,9 @@ local function BarSettings()
 		{ type = "select", key = "grow", label = "Grow direction",
 			values = { right = "Right", left = "Left", top = "Top", bottom = "Bottom" },
 			sorting = { "right", "left", "top", "bottom" },
-			desc = "Right and left wrap downward. Top and bottom wrap to the right." },
+			desc = "Which way new icons are added. Right/left then wrap down; top/bottom then wrap right." },
 		{ type = "description", fontSize = "small",
-			label = "Changing scale, opacity, rows, icons per row, or grow direction shows the enabled spells for 10 seconds. Drag the bar while it is unlocked." },
+			label = "Changing layout options previews your enabled spells for 10 seconds. Unlock the bar to drag it." },
 	}
 end
 
@@ -86,7 +87,7 @@ local def = {
 	name = "Interrupt Bar",
 	version = "1.0",
 	category = "Combat",
-	desc = "Enemy interrupt and cooldown icons after a hostile player casts a tracked spell.",
+	desc = "Show enemy interrupt and cooldown icons when a hostile player uses a tracked spell.",
 	icon = "Interface\\Icons\\Ability_Kick",
 	defaultEnabled = false,
 	defaults = {

@@ -7,19 +7,23 @@ if not ns then return end
 local NP = ns.Nameplates or {}
 ns.Nameplates = NP
 
-local DESC = "This keeps your nameplates above the characters at any camera distance. Without it, Blizzard's default nameplates slide down and cover the characters as you zoom out. The addon moves each nameplate up or down to match your camera zoom, so they stay where you can see them."
+local DESC = "Keeps nameplates above characters as you zoom the camera. Without this, default nameplates slide down and cover the models when you zoom out."
 
 local function PositionTab()
 	return {
 		{ type = "description", fontSize = "small", label = DESC },
-		{ type = "toggle", key = "enabled", label = "Enable nameplate offset" },
-		{ type = "range", key = "nearOffset", label = "Near offset (zoomed in)", min = -100, max = 100, step = 1 },
-		{ type = "range", key = "farOffset", label = "Far offset (zoomed out)", min = -100, max = 100, step = 1 },
-		{ type = "toggle", key = "clickArea", label = "Extend click area above the nameplates" },
+		{ type = "toggle", key = "enabled", label = "Enable nameplate offset",
+			desc = "Move nameplates up or down based on camera zoom." },
+		{ type = "range", key = "nearOffset", label = "Near offset (zoomed in)", min = -100, max = 100, step = 1,
+			desc = "Extra vertical offset when the camera is zoomed in." },
+		{ type = "range", key = "farOffset", label = "Far offset (zoomed out)", min = -100, max = 100, step = 1,
+			desc = "Extra vertical offset when the camera is zoomed out." },
+		{ type = "toggle", key = "clickArea", label = "Extend click area above the nameplates",
+			desc = "Make it easier to click nameplates that have been moved upward." },
 	}
 end
 
-local STYLE_DESC = "Keeps the Blizzard nameplate. A class icon can cover the level box. Clicks still land on the Blizzard plate."
+local STYLE_DESC = "Optional extras on top of Blizzard nameplates. Clicks still use the normal nameplate."
 
 local function StyleOff(p)
 	return not p:Get("styleEnabled")
@@ -28,22 +32,24 @@ end
 local function StyleTab()
 	return {
 		{ type = "description", fontSize = "small", label = STYLE_DESC },
-		{ type = "toggle", key = "styleEnabled", label = "Enable custom style" },
+		{ type = "toggle", key = "styleEnabled", label = "Enable custom style",
+			desc = "Turn on class icons and talent text options below." },
 		{ type = "toggle", key = "classIcon", label = "Class icon", width = "half",
-			desc = "Players show their class icon on the level box. The level number moves just below that box.",
+			desc = "Show the player's class icon over the level box. The level number moves just below it.",
 			disabled = StyleOff },
 		{ type = "toggle", key = "iconEnemies", label = "Show on enemies", width = "half",
-			desc = "Enemy nameplates can show a class icon. Friendly nameplates are not affected.",
+			desc = "Also show class icons on enemy nameplates. Friendly plates are unchanged by this option.",
 			disabled = function(p) return StyleOff(p) or not p:Get("classIcon") end },
 		{ type = "range", key = "iconSize", label = "Class icon size", min = 12, max = 40, step = 1,
+			desc = "Size of the class icon.",
 			disabled = function(p) return StyleOff(p) or not p:Get("classIcon") end },
 		{ type = "description", fontSize = 10, label = "Friendly units" },
 		{ type = "toggle", key = "talents", label = "Talents",
-			desc = "Shows talents for a friendly target and the friendly unit under your cursor, and refreshes them when that player is seen again.",
+			desc = "Show talent info for your friendly target and the friendly unit under your mouse.",
 			disabled = StyleOff },
 		{ type = "select", key = "talentMode", label = "Talent text", indent = 16,
-			desc = "Talent points shows 0/57/0. Specialization shows the tree with the most points, such as Restoration or Enhancement. An even split uses the earlier tree.",
-			values = { points = "Show talent-points", spec = "Show specialization" },
+			desc = "Talent points shows numbers like 0/57/0. Specialization shows the main tree name, such as Restoration.",
+			values = { points = "Show talent points", spec = "Show specialization" },
 			sorting = { "points", "spec" },
 			disabled = function(p) return StyleOff(p) or not p:Get("talents") end },
 	}
@@ -54,7 +60,7 @@ local def = {
 	name = "Nameplates",
 	version = "1.0",
 	category = "Interface",
-	desc = "Keeps your nameplates above the characters at any camera distance.",
+	desc = "Keeps nameplates above characters as you zoom the camera.",
 	icon = "Interface\\Icons\\Ability_Hunter_MarkedForDeath",
 	defaultEnabled = false,
 	defaults = {

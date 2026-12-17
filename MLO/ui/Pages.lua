@@ -17,7 +17,7 @@ end
 Pages.General = adapter({
 	id = "__general",
 	name = "Settings",
-	desc = "Appearance and behaviour of the MLO hub. These settings are part of the active profile.",
+	desc = "Look and feel of the MLO window. These settings are saved in your active profile.",
 	version = MLO.version,
 	settings = {
 		{ type = "header", label = "Appearance" },
@@ -39,12 +39,12 @@ Pages.General = adapter({
 			get = function() return not G().minimap.hide end,
 			set = function(_, v) G().minimap.hide = not v; ns.Minimap.Update() end },
 		{ type = "header", label = "Chat" },
-		{ type = "toggle", label = "Show load message", desc = "Print the MLO version and author line in chat at login.",
+		{ type = "toggle", label = "Show load message", desc = "Show the MLO load line in chat when you log in.",
 			get = function() return G().loginMessage end,
 			set = function(_, v) G().loginMessage = v and true or false end },
 		{ type = "header", label = "Info" },
 		{ type = "description", label = function()
-			return "Key binding: Key Bindings > MLO > Toggle MLO window.\nSlash commands: /mlo help\nDouble-click window-border to collapse page.\nCreated by Sorcher @ Icecrown"
+			return "Toggle the window: Key Bindings > MLO, or type /mlo.\nDouble-click the window border to collapse the page.\nCreated by Sorcher @ Icecrown"
 		end },
 	},
 })
@@ -103,7 +103,7 @@ Pages.Profiles = adapter({
 					MLO:Print("Deleted profile '" .. v .. "'.")
 				end)
 			end },
-		{ type = "execute", label = "Reset profile", desc = "Reset the active profile to defaults (all plugins).",
+		{ type = "execute", label = "Reset profile", desc = "Reset the active profile to defaults, including every feature's settings.",
 			confirm = function() return "Reset the profile '" .. ns.DB.CurrentProfile() .. "' to defaults?" end,
 			func = function() ns.DB.ResetProfile(); MLO:Print("Profile reset.") end },
 	},

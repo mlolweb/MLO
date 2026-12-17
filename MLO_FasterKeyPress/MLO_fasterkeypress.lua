@@ -17,7 +17,7 @@ local def = {
 	name = "Faster Key Press",
 	version = "1.0",
 	category = "Combat",
-	desc = "Accelerate key bindings so they activate by key press rather than key release.",
+	desc = "Make key bindings fire when you press the key, instead of when you release it.",
 	icon = "Interface\\Icons\\INV_Misc_Key_03",
 	defaultEnabled = false,
 	defaults = {},
@@ -49,7 +49,7 @@ local def = {
 		{
 			type = "description",
 			fontSize = "small",
-			label = "Mouse buttons 3–5 can be accelerated; left/right click and Print Screen cannot. Direct frame clicks (e.g. Clique) are not. Mouse wheel needs no acceleration.",
+			label = "You can accelerate mouse buttons 3–5. Left click, right click and Print Screen cannot be accelerated. Clicks handled by other addons (such as Clique) are not changed. The mouse wheel does not need this.",
 		},
 	},
 }

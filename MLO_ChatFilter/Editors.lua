@@ -345,15 +345,15 @@ function CF.ShowStatsPopup()
 	for i = 1, #session do lines[#lines + 1] = session[i] end
 	lines[#lines + 1] = ""
 	for i = 1, #life do lines[#lines + 1] = life[i] end
-	CF.OpenPopup("log", "Filter stats", "This session and all-time hidden counts. See the Stats tab for a nicer view.", table.concat(lines, "\n"))
+	CF.OpenPopup("log", "Filter stats", "Hidden counts for this session and all time.", table.concat(lines, "\n"))
 end
 
 function CF.ShowExportPopup()
-	CF.OpenPopup("export", "Export", "Copy this text (Ctrl+C) to back up or share your global list and buttons.", CF.Export())
+	CF.OpenPopup("export", "Export", "Copy this text (Ctrl+C) to back up or share your filters.", CF.Export())
 end
 
 function CF.ShowImportPopup()
-	CF.OpenPopup("import", "Import", "Paste Chat Filter / ChatFilterX export text. Replaces the global list and, if included, all buttons.", "", function(text)
+	CF.OpenPopup("import", "Import", "Paste export text here. This replaces your global list and, if the text includes them, your buttons.", "", function(text)
 		local ok, msg = CF.Import(text)
 		local P = CF.Plugin()
 		if P then P:Print(msg) end

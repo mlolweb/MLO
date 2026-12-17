@@ -74,8 +74,9 @@ local function LangChannelToggles(prefix)
 	local i
 	for i = 1, #channels do
 		local ch = channels[i]
-		local e = Tog(prefix .. "_" .. ch, labels[ch] or ch,
-			"Hide matching " .. (labels[ch] or ch) .. " messages for this language.",
+		local name = labels[ch] or ch
+		local e = Tog(prefix .. "_" .. ch, name,
+			"Also filter " .. name .. " for this language.",
 			parentOff(prefix))
 		e.width = "half"
 		e.indent = 22
@@ -99,26 +100,26 @@ function CF.BuildSettingsTabs()
 		{
 			type = "description",
 			fontSize = "small",
-			label = "Hide messages based on languages. Party, raid, guild and battleground chat is never filtered. Each language has its own channel list. Latin, French, Bulgarian, Hungarian and Lithuanian need two or more of their own words, so one casual word is not hidden.",
+			label = "Hide chat in the languages you turn on. Party, raid, guild and battleground are never filtered. Each language has its own channel list below it. Languages that use the Latin alphabet only hide a line when it has two or more matching words, so a single greeting stays visible.",
 		},
 		Tog("langRussian", "Russian",
-			"Hide messages that contain Cyrillic (Russian) script."),
+			"Hide messages written with Cyrillic letters."),
 	}
 	AppendAll(languagesSettings, LangChannelToggles("langRussian"))
 	languagesSettings[#languagesSettings + 1] = Tog("langBulgarian", "Bulgarian",
-		"Hide Bulgarian recruitment chat written in Latin letters. Needs two or more Bulgarian words.")
+		"Hide Bulgarian chat. Needs two or more Bulgarian words in the line.")
 	AppendAll(languagesSettings, LangChannelToggles("langBulgarian"))
 	languagesSettings[#languagesSettings + 1] = Tog("langFrench", "French",
-		"Hide French recruitment chat. Needs two or more French words.")
+		"Hide French chat. Needs two or more French words in the line.")
 	AppendAll(languagesSettings, LangChannelToggles("langFrench"))
 	languagesSettings[#languagesSettings + 1] = Tog("langHungarian", "Hungarian",
-		"Hide Hungarian recruitment chat. Needs two or more Hungarian words.")
+		"Hide Hungarian chat. Needs two or more Hungarian words in the line.")
 	AppendAll(languagesSettings, LangChannelToggles("langHungarian"))
 	languagesSettings[#languagesSettings + 1] = Tog("langLithuanian", "Lithuanian",
-		"Hide Lithuanian recruitment chat. Needs two or more Lithuanian words.")
+		"Hide Lithuanian chat. Needs two or more Lithuanian words in the line.")
 	AppendAll(languagesSettings, LangChannelToggles("langLithuanian"))
 	languagesSettings[#languagesSettings + 1] = Tog("langLatin", "Latin",
-		"Hide Latin American Spanish and Portuguese. Needs two or more of those words.")
+		"Hide Latin American Spanish and Portuguese. Needs two or more matching words in the line.")
 	AppendAll(languagesSettings, LangChannelToggles("langLatin"))
 
 	return {
@@ -134,8 +135,8 @@ function CF.BuildSettingsTabs()
 				},
 				{
 					type = "execute",
-					label = "Global filter",
-					desc = "Edit the global filter list. Commas separate rules; + = AND, | = OR, !word = NOT, =word = whole word.",
+					label = "Edit global list",
+					desc = "Open the shared filter list that applies across the channels you choose below.",
 					func = function()
 						CF.EditGlobalList()
 					end,
@@ -144,19 +145,19 @@ function CF.BuildSettingsTabs()
 				attachExpand({
 					type = "select",
 					key = "globalScope",
-					label = "Global list channels",
-					desc = "Which chat channels the global list applies to.",
+					label = "Apply global list to",
+					desc = "Which chat channels use the global filter list.",
 					values = ScopeValues,
 					sorting = CF.SCOPES,
 					disabled = OnEnabled,
 				}),
 				Hdr("Exceptions"),
 				Tog("hideOpposite", "Hide opposite faction in Dalaran",
-					"Hides chat in the other faction's languages while you are in Dalaran."),
+					"While you are in Dalaran, hide chat spoken in the other faction's languages."),
 				Tog("whitelist", "Never filter friends, guild, party and raid",
-					"Messages and whispers from these players are always shown. Guild, officer, party, raid and battleground chat is never filtered."),
+					"Always show messages and whispers from these players. Guild, officer, party, raid and battleground chat is never filtered."),
 				Tog("filterWhispers", "Filter whispers from strangers",
-					"Applies the global list and chat buttons to whispers."),
+					"Apply the global list and chat buttons to whispers from people you do not know."),
 			},
 		},
 		{
@@ -167,10 +168,10 @@ function CF.BuildSettingsTabs()
 				{
 					type = "description",
 					fontSize = "small",
-					label = "Grey button = matches hidden, green = shown. Clear the name and Save to remove. Order, name, Filter…, channel scope, then Save.",
+					label = "Buttons sit above your chat tabs. Grey hides matching lines; green shows them. Set order, name, filter and channel scope, then Save. Clear the name and Save to remove a button.",
 				},
 				Tog("buttonsVisible", "Show chat buttons",
-					"Show the filter buttons above the chat tabs."),
+					"Show the filter buttons above the chat frame."),
 				{
 					type = "custom",
 					height = 340,
@@ -199,7 +200,7 @@ function CF.BuildSettingsTabs()
 				{
 					type = "description",
 					fontSize = "small",
-					label = "Account-wide mute beyond Blizzard's ignore list. Shared by all characters. Silent (they are not told). Party, raid, guild and battleground chat is still shown. Add names below, with /mlo chatfilter ignore <name>, or Shift+click a player name in chat while this tab is open (fills the box, same idea as Blizzard's Add Ignore dialog). Right-click menu items are not used — they block Target.",
+					label = "Hide chat from listed players without using Blizzard's ignore list. Shared by every character on the account. They are not notified. Party, raid, guild and battleground chat is still shown.\n\nAdd a name in the box below, use /mlo chatfilter ignore <name>, or Shift+click a player name in chat while this tab is open to fill the box.",
 				},
 				{
 					type = "custom",
@@ -221,16 +222,16 @@ function CF.BuildSettingsTabs()
 			label = "Tools",
 			settings = {
 				Hdr("Anti-spam"),
-				Tog("throttleDupes", "Throttle duplicated messages",
-					"Hides repeats of the same line from the same player for the time window. Very short replies, whispers and group channels are never throttled."),
-				Rng("throttleWindow", "Duplicate window (seconds)",
-					"Window starts when a line is first allowed and is not extended by hidden repeats.",
+				Tog("throttleDupes", "Hide repeated messages",
+					"Hide the same line from the same player when it is sent again within the time window. Short replies, whispers, and group channels are not affected."),
+				Rng("throttleWindow", "Repeat window (seconds)",
+					"How long to keep hiding that repeated line after it was first shown.",
 					0, 30, 1, parentOff("throttleDupes")),
 				Hdr("Test"),
 				{
 					type = "description",
 					fontSize = "small",
-					label = "Runs the line through the live filters as a message from a stranger in every channel type.",
+					label = "Type a chat line and press Test to see whether your current filters would hide it. The test treats the line as coming from a stranger.",
 				},
 				{
 					type = "custom",
@@ -249,15 +250,15 @@ function CF.BuildSettingsTabs()
 				{
 					type = "execute",
 					label = "Log",
-					desc = "Show recently hidden lines.",
-					width = "half",
+					desc = "Show lines hidden during this session.",
 					func = function() CF.ShowLogPopup() end,
 					disabled = OnEnabled,
 				},
+				Hdr("Backup"),
 				{
 					type = "execute",
 					label = "Export",
-					desc = "Copy global list and buttons as text.",
+					desc = "Copy your global list and buttons as text you can save or share.",
 					width = "half",
 					func = function() CF.ShowExportPopup() end,
 					disabled = OnEnabled,
@@ -265,7 +266,7 @@ function CF.BuildSettingsTabs()
 				{
 					type = "execute",
 					label = "Import",
-					desc = "Paste Chat Filter / ChatFilterX export text.",
+					desc = "Paste export text from Chat Filter (or ChatFilterX) to replace your list and buttons.",
 					width = "half",
 					func = function() CF.ShowImportPopup() end,
 					disabled = OnEnabled,
@@ -274,7 +275,7 @@ function CF.BuildSettingsTabs()
 				{
 					type = "execute",
 					label = "Restore defaults",
-					desc = "Replace rules and buttons with the shipped defaults.",
+					desc = "Replace your rules and buttons with the ones that ship with Chat Filter.",
 					confirm = "Restore Chat Filter default rules and buttons?",
 					func = function()
 						CF.ResetDefaults()
@@ -287,11 +288,11 @@ function CF.BuildSettingsTabs()
 			id = "stats",
 			label = "Stats",
 			settings = {
-				Hdr("Filter Stats"),
+				Hdr("Hidden chat"),
 				{
 					type = "description",
 					fontSize = "small",
-					label = "How many chat lines Chat Filter hid. This Session resets on reload. All Time is account-wide and kept across sessions.",
+					label = "How many lines Chat Filter has hidden. This Session clears when you reload the UI. All Time is saved for your account and keeps growing.",
 				},
 				{
 					type = "custom",
@@ -305,7 +306,6 @@ function CF.BuildSettingsTabs()
 						if life and type(life.buttons) == "table" and CF.StatsButtonRows then
 							orphan = math.max(0, #CF.StatsButtonRows(life) - n)
 						end
-						-- Two blocks (session + all-time): title, total, 5 cats, Buttons header, rows.
 						local block = 28 + 22 + (5 * 18) + 22 + ((n + orphan) * 24) + 16
 						return math.max(320, block * 2 + 12)
 					end,
@@ -322,7 +322,7 @@ function CF.BuildSettingsTabs()
 				{
 					type = "execute",
 					label = "Reset All-Time",
-					desc = "Clear the account-wide All Time counters. This Session is not changed.",
+					desc = "Clear the All Time counters. This Session is left as it is.",
 					confirm = "Reset Chat Filter all-time stats? This cannot be undone.",
 					func = function()
 						if CF.ResetLifetimeStats then CF.ResetLifetimeStats() end
