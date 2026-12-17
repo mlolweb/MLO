@@ -26,6 +26,9 @@ local GetItemInfo = _G.GetItemInfo
 local EquipItemByName = _G.EquipItemByName
 local CreateFrame = _G.CreateFrame
 local UIParent = _G.UIParent
+local LibStub = _G.LibStub
+
+local LIB_CB = {}
 
 local DB
 local frames = {}
@@ -321,9 +324,11 @@ local function ItemBuffApplied(self, duration, expirationTime, procSpellID)
 	item.applied = true
 	if not item.cd_start or cdStart > item.cd_start then
 		item.cd_start = cdStart
-		item.buff_end = expirationTime
 		item.cd_end = self.noSwapCd and expirationTime or (cdStart + item.CD)
 	end
+	-- Always record the buff end. A combat-log ICD may already have set cd_start
+	-- for this same proc; leaving buff_end nil retriggers the swipe on every aura.
+	item.buff_end = expirationTime
 	self.texture:SetDesaturated(false)
 	self.cooldown:SetReverse(true)
 	self.cooldown:SetCooldown(cdStart, duration)
@@ -384,6 +389,47 @@ local function OnUpdateCD(self)
 		local d = IconsDb()
 		if d and d.hideReady then self:Hide() end
 	end
+end
+
+-- Echoes of Light (Althor's Abacus) and other instant procs never buff the player,
+-- so UNIT_AURA never starts the ICD. The combat log does. Buff procs still go
+-- through AuraCheck so the icon shows the buff first, then the remaining ICD.
+local function StartProcICD(self, start, duration)
+	local item = self.item
+	if not item or self.noSwapCd or self.isUsable or not item.proc_in_DB then return end
+	if item.applied then return end
+	local cd = item.CD
+	if not cd or cd <= 0 then cd = duration end
+	if not cd or cd <= 0 or type(start) ~= "number" then return end
+	item.cd_start = start
+	item.cd_end = start + cd
+	ApplyItemCD(self, cd)
+end
+
+local function OnLibProc(_, itemID, _, start, duration)
+	if not enabled or type(itemID) ~= "number" then return end
+	for _, frame in pairs(frames) do
+		local item = frame.item
+		if item and item.ID == itemID then
+			local _, dur = CheckProc(item)
+			if dur then
+				AuraCheck(frame)
+			else
+				StartProcICD(frame, start, duration)
+			end
+		end
+	end
+end
+
+local function UnregisterLib()
+	local lib = LibStub and LibStub("LibInternalCooldowns-1.1", true)
+	if lib then lib.UnregisterCallback(LIB_CB, "InternalCooldowns_Proc") end
+end
+
+local function RegisterLib()
+	local lib = LibStub and LibStub("LibInternalCooldowns-1.1", true)
+	if not lib then return end
+	lib.RegisterCallback(LIB_CB, "InternalCooldowns_Proc", OnLibProc)
 end
 
 local function RestoreCachedCD(self)
@@ -716,6 +762,7 @@ function Icons.OnEnable(plugin)
 	local d = IconsDb()
 	if not d or not d.enabled then
 		enabled = false
+		UnregisterLib()
 		for _, frame in pairs(frames) do
 			ICD.Glow.Stop(frame)
 			frame:Hide()
@@ -723,6 +770,7 @@ function Icons.OnEnable(plugin)
 		return
 	end
 	enabled = true
+	RegisterLib()
 	OmniCC = _G.OmniCC
 	for _, slotID in ipairs(ICD.SORTED_SLOTS) do
 		local frame = frames[slotID]
@@ -749,6 +797,7 @@ end
 
 function Icons.OnDisable()
 	enabled = false
+	UnregisterLib()
 	wipe(pendingItemInfo)
 	if ICD.Controls then ICD.Controls.dragUnlock = false end
 	for _, frame in pairs(frames) do

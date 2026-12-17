@@ -205,6 +205,10 @@ local cooldowns = {
 	-- Phylactery of the Nameless Lich
 	[71636] = 100,
 	[71605] = 100,
+
+	-- Althor's Abacus (Echoes of Light). Instant heal on an ally, no player buff.
+	[71610] = 45,
+	[71641] = 45,
 	
 	-- Deathbringer's Will
 	[71485] = 105,
