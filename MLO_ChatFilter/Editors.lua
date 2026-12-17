@@ -338,7 +338,14 @@ function CF.ShowLogPopup()
 end
 
 function CF.ShowStatsPopup()
-	CF.OpenPopup("log", "Session stats", "Hidden lines this session by filter.", table.concat(CF.StatsLines(), "\n"))
+	local session = CF.StatsLines(CF.GetStats(), "Hidden This Session")
+	local life = CF.StatsLines(CF.GetLifetimeStats(), "Hidden All Time")
+	local lines = {}
+	local i
+	for i = 1, #session do lines[#lines + 1] = session[i] end
+	lines[#lines + 1] = ""
+	for i = 1, #life do lines[#lines + 1] = life[i] end
+	CF.OpenPopup("log", "Filter stats", "This session and all-time hidden counts. See the Stats tab for a nicer view.", table.concat(lines, "\n"))
 end
 
 function CF.ShowExportPopup()
@@ -879,6 +886,47 @@ function CF.IgnoreEditorAdd()
 	end
 end
 
+function CF.IgnoreEditorIsOpen()
+	return ignoreEdit ~= nil
+		and ignoreFrame ~= nil
+		and ignoreFrame:IsShown()
+		and ignoreEdit:IsVisible()
+end
+
+-- Fill the soft-ignore name box (used by Shift+click player links in chat).
+function CF.IgnoreEditorSetName(name)
+	if not CF.IgnoreEditorIsOpen() then return false end
+	name = tostring(name or "")
+	name = string.gsub(name, "^|c%x%x%x%x%x%x%x%x", "")
+	name = string.gsub(name, "|r$", "")
+	name = string.gsub(name, "%-.*$", "")
+	name = CF.Trim(name)
+	if name == "" then return false end
+	ignoreEdit:SetText(name)
+	ignoreEdit:SetFocus()
+	ignoreEdit:HighlightText(0, -1)
+	return true
+end
+
+-- Blizzard SetItemRef: Shift+click player while Add Ignore / Add Friend is open
+-- fills that dialog. Mirror that for our soft-ignore box when the Ignore tab is up.
+-- Use hooksecurefunc (do not replace SetItemRef — that taints the combat log).
+local softIgnoreLinkHooked = false
+function CF.EnsureSoftIgnoreLinkHook()
+	if softIgnoreLinkHooked or type(hooksecurefunc) ~= "function" then
+		return softIgnoreLinkHooked
+	end
+	softIgnoreLinkHooked = true
+	hooksecurefunc("SetItemRef", function(link)
+		if type(IsShiftKeyDown) ~= "function" or not IsShiftKeyDown() then return end
+		if not CF.IgnoreEditorIsOpen() then return end
+		local name = string.match(tostring(link or ""), "^player:([^:]+)")
+		if not name or name == "" then return end
+		CF.IgnoreEditorSetName(name)
+	end)
+	return true
+end
+
 function CF.IgnoreEditorMount(host)
 	if not host then return end
 	EnsureIgnoreFrame()
@@ -957,3 +1005,282 @@ function CF.IgnoreEditorRefresh()
 	listW = math.max(120, w - scrollReserve - 4)
 	ignoreList:SetWidth(listW)
 end
+
+---------------------------------------------------------------------------
+-- Stats tab (This Session + All Time)
+---------------------------------------------------------------------------
+local statsFrame, statsHost, statsHostWidth
+local statsSections = {}
+local STAT_CHIP_BACKDROP = {
+	bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
+	edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+	tile = true, tileSize = 16, edgeSize = 8,
+	insets = { left = 2, right = 2, top = 2, bottom = 2 },
+}
+
+local function PaintStatChip(btn, on)
+	if on then
+		btn:SetBackdropColor(0.12, 0.42, 0.16, 0.95)
+		btn:SetBackdropBorderColor(0.45, 0.85, 0.45, 1)
+		btn.label:SetTextColor(1, 1, 1)
+	else
+		btn:SetBackdropColor(0.28, 0.28, 0.28, 0.9)
+		btn:SetBackdropBorderColor(0.45, 0.45, 0.45, 1)
+		btn.label:SetTextColor(0.78, 0.78, 0.78)
+	end
+end
+
+-- Values are left-anchored at a fixed X and given width so digits grow right
+-- (9 -> 99 -> 999) instead of shifting left or sitting flush after short labels.
+local STAT_LABEL_W = 120
+local STAT_HDR_LABEL_W = 64
+local STAT_VALUE_GAP = 10
+local STAT_VALUE_W = 80
+local STAT_INDENT = 14
+local STAT_BTN_INDENT = 28
+local STAT_CHIP_MAX_W = 120
+local STAT_CHIP_COUNT_GAP = 8
+
+local function AcquireCatRow(sec, i)
+	local row = sec.catRows[i]
+	if row then return row end
+	row = CreateFrame("Frame", nil, sec)
+	row:SetHeight(18)
+	row.label = T.Text(row, 11, C.dim)
+	row.label:SetPoint("LEFT", 0, 0)
+	row.label:SetJustifyH("LEFT")
+	row.label:SetWidth(STAT_LABEL_W)
+	row.value = T.Text(row, 11, C.text)
+	row.value:SetJustifyH("LEFT")
+	row.value:SetWidth(STAT_VALUE_W)
+	-- Fixed column (not after text length) so every row starts at the same X.
+	row.value:SetPoint("LEFT", row, "LEFT", STAT_LABEL_W + STAT_VALUE_GAP, 0)
+	sec.catRows[i] = row
+	return row
+end
+
+local function AcquireBtnRow(sec, i)
+	local row = sec.btnRows[i]
+	if row then return row end
+	row = CreateFrame("Frame", nil, sec)
+	row:SetHeight(22)
+	row.chip = CreateFrame("Button", nil, row)
+	row.chip:EnableMouse(false)
+	row.chip:SetHeight(20)
+	row.chip:SetBackdrop(STAT_CHIP_BACKDROP)
+	row.chip.label = row.chip:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	row.chip.label:SetPoint("CENTER", 0, 0)
+	row.chip:SetPoint("LEFT", 0, 0)
+	row.count = T.Text(row, 12, C.text)
+	row.count:SetJustifyH("LEFT")
+	row.count:SetWidth(STAT_VALUE_W)
+	sec.btnRows[i] = row
+	return row
+end
+
+local function EnsureStatsSection(index)
+	local sec = statsSections[index]
+	if sec then return sec end
+	sec = CreateFrame("Frame", nil, statsFrame)
+	sec.title = T.Text(sec, 13, C.text)
+	sec.title:SetPoint("TOPLEFT", 0, 0)
+	sec.totalLabel = T.Text(sec, 11, C.dim)
+	sec.totalLabel:SetPoint("TOPLEFT", 0, -22)
+	sec.totalLabel:SetJustifyH("LEFT")
+	sec.totalLabel:SetWidth(STAT_HDR_LABEL_W)
+	sec.totalLabel:SetText("Hidden")
+	sec.totalValue = T.Text(sec, 16, C.text)
+	sec.totalValue:SetJustifyH("LEFT")
+	sec.totalValue:SetWidth(STAT_VALUE_W)
+	sec.totalValue:SetPoint("TOPLEFT", STAT_HDR_LABEL_W + STAT_VALUE_GAP, -20)
+	sec.btnHeader = T.Text(sec, 11, C.dim)
+	sec.btnHeader:SetJustifyH("LEFT")
+	sec.btnHeader:SetWidth(STAT_HDR_LABEL_W)
+	sec.btnHeader:SetText("Buttons")
+	sec.btnTotal = T.Text(sec, 16, C.text)
+	sec.btnTotal:SetJustifyH("LEFT")
+	sec.btnTotal:SetWidth(STAT_VALUE_W)
+	sec.emptyHint = T.Text(sec, 11, C.dim)
+	sec.emptyHint:SetText("No button hits yet.")
+	sec.catRows = {}
+	sec.btnRows = {}
+	statsSections[index] = sec
+	return sec
+end
+
+local function ChipWidthForName(name)
+	name = tostring(name or "")
+	-- Approximate; refined after SetText when the fontstring exists.
+	local guess = (#name * 7) + 16
+	if guess < 28 then guess = 28 elseif guess > STAT_CHIP_MAX_W then guess = STAT_CHIP_MAX_W end
+	return guess
+end
+
+local function LayoutStatsSection(sec, yTop, width, title, bucket)
+	sec:ClearAllPoints()
+	sec:SetPoint("TOPLEFT", statsFrame, "TOPLEFT", 0, -yTop)
+	sec:SetWidth(width)
+	sec:Show()
+	sec.title:SetText(title)
+	sec.totalValue:SetText(tostring((bucket and bucket.total) or 0))
+
+	local y = 46
+	local cats = CF.STAT_CATEGORIES or {}
+	local i
+	local catRowW = STAT_LABEL_W + STAT_VALUE_GAP + STAT_VALUE_W
+	for i = 1, math.max(#cats, #sec.catRows) do
+		local cat = cats[i]
+		local row = AcquireCatRow(sec, i)
+		if cat then
+			row:ClearAllPoints()
+			row:SetPoint("TOPLEFT", STAT_INDENT, -y)
+			row:SetWidth(catRowW)
+			row.label:SetText(cat.label)
+			row.value:ClearAllPoints()
+			row.value:SetPoint("LEFT", row, "LEFT", STAT_LABEL_W + STAT_VALUE_GAP, 0)
+			row.value:SetJustifyH("LEFT")
+			row.value:SetWidth(STAT_VALUE_W)
+			row.value:SetText(tostring((bucket and bucket[cat.key]) or 0))
+			row:Show()
+			y = y + 17
+		else
+			row:Hide()
+		end
+	end
+
+	local brows = CF.StatsButtonRows and CF.StatsButtonRows(bucket) or {}
+	local btnTotal = 0
+	local maxChipW = 28
+	for i = 1, #brows do
+		btnTotal = btnTotal + (brows[i].count or 0)
+	end
+
+	y = y + 10
+	sec.btnHeader:ClearAllPoints()
+	sec.btnHeader:SetPoint("TOPLEFT", 0, -y)
+	sec.btnHeader:Show()
+	sec.btnTotal:ClearAllPoints()
+	sec.btnTotal:SetPoint("TOPLEFT", STAT_HDR_LABEL_W + STAT_VALUE_GAP, -y + 2)
+	sec.btnTotal:SetText(tostring(btnTotal))
+	sec.btnTotal:Show()
+	y = y + 22
+
+	-- First pass: measure chip widths so counts share one left edge and grow right.
+	for i = 1, #brows do
+		local row = AcquireBtnRow(sec, i)
+		local info = brows[i]
+		row.chip.label:SetText(info.name)
+		local tw = row.chip.label:GetStringWidth() or 0
+		local guess = ChipWidthForName(info.name)
+		if tw < guess then tw = guess end
+		if tw < 28 then tw = 28 elseif tw > STAT_CHIP_MAX_W then tw = STAT_CHIP_MAX_W end
+		row.chip:SetWidth(tw)
+		if tw > maxChipW then maxChipW = tw end
+	end
+	local countX = maxChipW + STAT_CHIP_COUNT_GAP
+	local btnRowW = countX + STAT_VALUE_W
+
+	for i = 1, math.max(#brows, #sec.btnRows) do
+		local info = brows[i]
+		local row = AcquireBtnRow(sec, i)
+		if info then
+			PaintStatChip(row.chip, info.on and not info.retired)
+			row.count:ClearAllPoints()
+			row.count:SetPoint("LEFT", row, "LEFT", countX, 0)
+			row.count:SetJustifyH("LEFT")
+			row.count:SetWidth(STAT_VALUE_W)
+			row.count:SetText(tostring(info.count or 0))
+			row:ClearAllPoints()
+			row:SetPoint("TOPLEFT", STAT_BTN_INDENT, -y)
+			row:SetWidth(btnRowW)
+			row:Show()
+			y = y + 24
+		else
+			row:Hide()
+		end
+	end
+	if #brows == 0 then
+		sec.emptyHint:ClearAllPoints()
+		sec.emptyHint:SetPoint("TOPLEFT", STAT_BTN_INDENT, -y)
+		sec.emptyHint:Show()
+		y = y + 18
+	else
+		sec.emptyHint:Hide()
+	end
+
+	sec:SetHeight(math.max(1, y))
+	return yTop + y + 18
+end
+
+local function EnsureStatsFrame()
+	if statsFrame then return end
+	statsFrame = CreateFrame("Frame", "MLO_ChatFilterStatsEditor", UIParent)
+	statsFrame:Hide()
+	statsFrame:EnableMouse(false)
+end
+
+local statsRefreshTimer
+local STATS_REFRESH_SEC = 5
+
+local function StopStatsAutoRefresh()
+	if statsRefreshTimer then
+		statsRefreshTimer:Cancel()
+		statsRefreshTimer = nil
+	end
+end
+
+local function StartStatsAutoRefresh()
+	StopStatsAutoRefresh()
+	if not ns.Timers or not ns.Timers.New then return end
+	local owner = (CF.Plugin and CF.Plugin()) or ns.MLO or CF
+	statsRefreshTimer = ns.Timers.New(owner, STATS_REFRESH_SEC, function()
+		if not statsFrame or not statsHost or not statsFrame:IsShown() then
+			StopStatsAutoRefresh()
+			return
+		end
+		CF.StatsEditorRefresh()
+	end, true)
+end
+
+function CF.StatsEditorMount(host)
+	if not host then return end
+	EnsureStatsFrame()
+	statsHost = host
+	local hw = host:GetWidth() or 0
+	if hw >= 80 then statsHostWidth = hw end
+	host:EnableMouse(false)
+	statsFrame:SetParent(host)
+	statsFrame:ClearAllPoints()
+	statsFrame:SetAllPoints(host)
+	statsFrame:Show()
+	CF.StatsEditorRefresh()
+	StartStatsAutoRefresh()
+end
+
+function CF.StatsEditorUnmount()
+	StopStatsAutoRefresh()
+	statsHost = nil
+	statsHostWidth = nil
+	if not statsFrame then return end
+	statsFrame:Hide()
+	statsFrame:SetParent(UIParent)
+	statsFrame:ClearAllPoints()
+end
+
+function CF.StatsEditorRefresh()
+	if not statsFrame or not statsHost or not statsFrame:IsShown() then return end
+	local w = statsHostWidth
+	if not w or w < 80 then
+		w = statsHost:GetWidth() or 360
+		if w >= 80 then statsHostWidth = w end
+	end
+	statsFrame:SetWidth(w)
+
+	local y = 0
+	local session = EnsureStatsSection(1)
+	y = LayoutStatsSection(session, y, w, "This Session", CF.GetStats and CF.GetStats() or nil)
+
+	local life = EnsureStatsSection(2)
+	LayoutStatsSection(life, y, w, "All Time", CF.GetLifetimeStats and CF.GetLifetimeStats() or nil)
+end
+

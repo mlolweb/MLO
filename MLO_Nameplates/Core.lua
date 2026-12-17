@@ -176,17 +176,21 @@ local function Lift(plate, st, lift)
 	end
 	local bottom = ref + (y or 0) - FOf(point) * st.h0 + lift
 	if bottom <= 0 then Unclamp(plate, st) return false end
+	-- Bottom inset creates the camera lift. Left/right/top use the signs that let
+	-- that edge leave the screen (positive left/bottom, negative right/top).
 	local w, h = plate:GetWidth() or 0, plate:GetHeight() or 0
-	local l, t, b = w / 2 - 1, h, -bottom
+	local left, right, top, bot = w, -w, -h, -bottom
 	local ins = st.ins
 	if not st.clamped then
 		st.clamp0 = plate:IsClampedToScreen()
 		plate:SetClampedToScreen(true)
 		st.clamped = true
 	end
-	if not ins or abs(ins[1] - l) > INSET_EPS or abs(ins[2] - t) > INSET_EPS or abs(ins[3] - b) > INSET_EPS then
-		plate:SetClampRectInsets(l, l, t, b)
-		st.ins = { l, t, b }
+	if not ins
+		or abs(ins[1] - left) > INSET_EPS or abs(ins[2] - right) > INSET_EPS
+		or abs(ins[3] - top) > INSET_EPS or abs(ins[4] - bot) > INSET_EPS then
+		plate:SetClampRectInsets(left, right, top, bot)
+		st.ins = { left, right, top, bot }
 	end
 	return true
 end

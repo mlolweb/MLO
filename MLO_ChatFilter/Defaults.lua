@@ -190,10 +190,14 @@ do
 	local ru = LangDefaults("langRussian")
 	local bg = LangDefaults("langBulgarian")
 	local fr = LangDefaults("langFrench")
+	local hu = LangDefaults("langHungarian")
+	local lt = LangDefaults("langLithuanian")
 	local la = LangDefaults("langLatin")
 	for k, v in pairs(ru) do CF.defaults[k] = v end
 	for k, v in pairs(bg) do CF.defaults[k] = v end
 	for k, v in pairs(fr) do CF.defaults[k] = v end
+	for k, v in pairs(hu) do CF.defaults[k] = v end
+	for k, v in pairs(lt) do CF.defaults[k] = v end
 	for k, v in pairs(la) do CF.defaults[k] = v end
 end
 

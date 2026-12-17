@@ -27,6 +27,16 @@ local defaults = {
 		-- Account-wide Chat Filter data (shared by every character / profile).
 		chatfilter = {
 			softIgnore = {}, -- [lowerName] = displayName
+			-- Hidden-message totals across every session / character.
+			lifetime = {
+				total = 0,
+				global = 0,
+				throttle = 0,
+				faction = 0,
+				ignore = 0,
+				language = 0,
+				buttons = {}, -- [buttonName] = count
+			},
 		},
 	},
 }

@@ -68,7 +68,22 @@ local catalog = {
 		desc = "Keeps your nameplates above the characters at any camera distance.",
 		icon = "Interface\\Icons\\Ability_Hunter_MarkedForDeath",
 		defaultEnabled = false,
-		conflicts = { "NameplatesX", "NameplatesX-Lite", "TidyPlates", "TidyPlates_Neon", "TidyPlates_Grey", "NovaPlates" },
+		conflicts = {
+			"NameplatesX",
+			"NameplatesX-Lite",
+			"TidyPlates",
+			"TidyPlates_Neon",
+			"TidyPlates_Grey",
+			"TidyPlates_Quatre",
+			"TidyPlates_Graphite",
+			"TidyPlates_ThreatPlates",
+			"NovaPlates",
+			"Kui_Nameplates",
+			"Aloft",
+			"caelNameplates",
+			"Plater",
+			"defaultNameplatesThreat",
+		},
 	},
 }
 

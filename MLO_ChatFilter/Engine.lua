@@ -406,17 +406,53 @@ end
 ---------------------------------------------------------------------------
 -- Account-wide soft-ignore (silent; beyond Blizzard ignore list)
 ---------------------------------------------------------------------------
-local function SoftIgnoreTable()
+local function EmptyLifetimeStats()
+	return {
+		total = 0,
+		global = 0,
+		throttle = 0,
+		faction = 0,
+		ignore = 0,
+		language = 0,
+		buttons = {},
+	}
+end
+
+local function ChatFilterGlobal()
 	if not ns.db or not ns.db.global then return nil end
 	local g = ns.db.global.chatfilter
 	if type(g) ~= "table" then
-		ns.db.global.chatfilter = { softIgnore = {} }
+		ns.db.global.chatfilter = { softIgnore = {}, lifetime = EmptyLifetimeStats() }
 		g = ns.db.global.chatfilter
 	end
+	return g
+end
+
+local function SoftIgnoreTable()
+	local g = ChatFilterGlobal()
+	if not g then return nil end
 	if type(g.softIgnore) ~= "table" then
 		g.softIgnore = {}
 	end
 	return g.softIgnore
+end
+
+local function LifetimeTable()
+	local g = ChatFilterGlobal()
+	if not g then return nil end
+	local lt = g.lifetime
+	if type(lt) ~= "table" then
+		g.lifetime = EmptyLifetimeStats()
+		lt = g.lifetime
+	end
+	if type(lt.buttons) ~= "table" then lt.buttons = {} end
+	if lt.total == nil then lt.total = 0 end
+	if lt.global == nil then lt.global = 0 end
+	if lt.throttle == nil then lt.throttle = 0 end
+	if lt.faction == nil then lt.faction = 0 end
+	if lt.ignore == nil then lt.ignore = 0 end
+	if lt.language == nil then lt.language = 0 end
+	return lt
 end
 
 local function IsSoftIgnored(author)
@@ -465,71 +501,13 @@ function CF.IsSoftIgnored(name)
 	return IsSoftIgnored(name)
 end
 
--- Chat name menu (right-click a player link). "Ignore +" sits under Blizzard Ignore.
--- Do NOT insert into UnitPopupMenus: that taints the FRIEND menu and blocks Target.
+-- Soft-ignore is managed from the Ignore tab and /mlo chatfilter ignore.
+-- Do not add items to Blizzard UnitPopup / UIDropDownMenu: any addon
+-- UIDropDownMenu_AddButton on the FRIEND menu taints Target (friends list,
+-- chat names, etc.) on 3.3.5a.
 CF.SOFT_IGNORE_BUTTON = "MLO_CF_SOFTIGNORE"
 
-local softIgnoreMenuHooked = false
-local addingSoftIgnoreButton = false
-
-local function SoftIgnoreMenuClick()
-	local dd = _G.UIDROPDOWNMENU_OPEN_MENU or _G.UIDROPDOWNMENU_INIT_MENU
-	local name = dd and dd.name
-	if (type(name) ~= "string" or name == "") and dd and dd.unit and type(UnitName) == "function" then
-		name = UnitName(dd.unit)
-	end
-	if type(name) ~= "string" or name == "" then
-		if plugin then plugin:Print("could not read that name.") end
-		return
-	end
-	if IsSoftIgnored(name) then
-		if CF.RemoveSoftIgnore(name) then
-			if plugin then plugin:Print("removed soft-ignore: " .. CF.Esc(name)) end
-			if ns.Window and ns.Window.RefreshAll then ns.Window.RefreshAll() end
-		elseif plugin then
-			plugin:Print("not on soft-ignore list: " .. CF.Esc(name))
-		end
-		return
-	end
-	local ok, result = CF.AddSoftIgnore(name)
-	if ok then
-		if plugin then plugin:Print("soft-ignore added: " .. CF.Esc(result) .. " (account-wide, silent)") end
-		if ns.Window and ns.Window.RefreshAll then ns.Window.RefreshAll() end
-	elseif plugin then
-		plugin:Print(tostring(result or "could not add that name."))
-	end
-end
-
-local function AppendSoftIgnoreButton(level)
-	if addingSoftIgnoreButton then return end
-	if type(UIDropDownMenu_CreateInfo) ~= "function" or type(UIDropDownMenu_AddButton) ~= "function" then
-		return
-	end
-	addingSoftIgnoreButton = true
-	local info = UIDropDownMenu_CreateInfo()
-	info.text = "Ignore +"
-	info.value = CF.SOFT_IGNORE_BUTTON
-	info.notCheckable = 1
-	info.func = SoftIgnoreMenuClick
-	UIDropDownMenu_AddButton(info, level)
-	addingSoftIgnoreButton = false
-end
-
 function CF.EnsureSoftIgnoreMenu()
-	if softIgnoreMenuHooked or type(hooksecurefunc) ~= "function" then
-		return softIgnoreMenuHooked
-	end
-	softIgnoreMenuHooked = true
-	-- Append after Blizzard's IGNORE while the FRIEND menu is built, without
-	-- mutating UnitPopupMenus (which taints Target / other secure actions).
-	hooksecurefunc("UIDropDownMenu_AddButton", function(info, level)
-		if addingSoftIgnoreButton then return end
-		if level ~= nil and level ~= 1 then return end
-		if type(info) ~= "table" or info.value ~= "IGNORE" then return end
-		local dd = _G.UIDROPDOWNMENU_OPEN_MENU or _G.UIDROPDOWNMENU_INIT_MENU
-		if not dd or dd.which ~= "FRIEND" then return end
-		AppendSoftIgnoreButton(level or 1)
-	end)
 	return true
 end
 
@@ -539,9 +517,9 @@ end
 -- Russian: count real Cyrillic letters (UTF-8 U+0400–04FF). Need enough
 -- letters that a single pasted glyph cannot false-trigger.
 --
--- Latin / French / Bulgarian: these share the Latin alphabet with English.
--- A message matches only when it contains two or more distinct lexicon words,
--- so one casual word ("hola", "bonjour") does not hide the line.
+-- Latin / French / Bulgarian / Hungarian / Lithuanian: share the Latin alphabet
+-- with English. A message matches only when it contains two or more distinct
+-- lexicon words, so one casual word ("hola", "bonjour", "szia", "labas") is kept.
 ---------------------------------------------------------------------------
 local RU_MIN_LETTERS = 3
 local RU_MIN_RATIO = 0.35 -- of letters that are Cyrillic, when mixed
@@ -605,21 +583,49 @@ end
 
 local function FoldLatAm(s)
 	s = lower(s)
+	-- Latin-1 Supplement (C3): áéíóúüñç… and ö (Hungarian / German)
 	s = gsub(s, "\195[\128-\191]", function(ch)
 		local b2 = string.byte(ch, 2)
 		local map = {
 			[0xA1] = "a", [0x81] = "a", [0xA0] = "a", [0x80] = "a",
 			[0xA2] = "a", [0x82] = "a", [0xA3] = "a", [0x83] = "a",
+			[0xA4] = "a", [0x84] = "a", -- äÄ
 			[0xA9] = "e", [0x89] = "e", [0xA8] = "e", [0x88] = "e",
 			[0xAA] = "e", [0x8A] = "e",
 			[0xAD] = "i", [0x8D] = "i", [0xAC] = "i", [0x8C] = "i",
 			[0xAE] = "i", [0x8E] = "i",
 			[0xB3] = "o", [0x93] = "o", [0xB2] = "o", [0x92] = "o",
 			[0xB4] = "o", [0x94] = "o", [0xB5] = "o", [0x95] = "o",
+			[0xB6] = "o", [0x96] = "o", -- öÖ (Hungarian)
 			[0xBA] = "u", [0x9A] = "u", [0xB9] = "u", [0x99] = "u",
 			[0xBB] = "u", [0x9B] = "u", [0xBC] = "u", [0x9C] = "u",
 			[0xB1] = "n", [0x91] = "n",
 			[0xA7] = "c", [0x87] = "c",
+		}
+		return map[b2] or " "
+	end)
+	-- Latin Extended-A (C4): Lithuanian ąčęėį
+	s = gsub(s, "\196[\128-\191]", function(ch)
+		local b2 = string.byte(ch, 2)
+		local map = {
+			[0x85] = "a", [0x84] = "a", -- ąĄ
+			[0x8D] = "c", [0x8C] = "c", -- čČ
+			[0x99] = "e", [0x98] = "e", -- ęĘ
+			[0x97] = "e", [0x96] = "e", -- ėĖ
+			[0xAF] = "i", [0xAE] = "i", -- įĮ
+		}
+		return map[b2] or " "
+	end)
+	-- Latin Extended-A (C5): Hungarian őű, Lithuanian šųūž
+	s = gsub(s, "\197[\128-\191]", function(ch)
+		local b2 = string.byte(ch, 2)
+		local map = {
+			[0x91] = "o", [0x90] = "o", -- őŐ
+			[0xB1] = "u", [0xB0] = "u", -- űŰ
+			[0xA1] = "s", [0xA0] = "s", -- šŠ
+			[0xB3] = "u", [0xB2] = "u", -- ųŲ
+			[0xAB] = "u", [0xAA] = "u", -- ūŪ
+			[0xBE] = "z", [0xBD] = "z", -- žŽ
 		}
 		return map[b2] or " "
 	end)
@@ -678,6 +684,57 @@ local FR_WEIGHT = {
 	guilde = 2,
 }
 
+-- Hungarian recruitment spam (Global / Trade). Skip one-off greetings ("szia").
+local HU_WEIGHT = {
+	eleged = 3, elegem = 3, elege = 2,
+	pugolas = 3, pugolasbol = 3, pugolni = 3, pugolunk = 3,
+	szetesik = 3, szetesnek = 3,
+	csapat = 3, csapatot = 3, csapattal = 3, csapatunk = 3,
+	szeretnel = 3, szeretnenk = 3, szeretne = 2, szeretnek = 2,
+	osszetarto = 3, osszetartas = 3, osszetartok = 3,
+	kozosseg = 3, kozosseget = 3, kozossegi = 3, kozossege = 3,
+	tagja = 2, tagjak = 2, tagokat = 3, tagjait = 2,
+	helyed = 3, helyunk = 3, helye = 2,
+	celunk = 3, celunkra = 3, celja = 2,
+	epitese = 3, epiteni = 3, epites = 3, epitunk = 3,
+	tovabbi = 2, tovabbra = 2,
+	infokert = 2, infoert = 2, infot = 1,
+	keresunk = 3, keressuk = 3, keresunk = 3,
+	jatekos = 3, jatekosokat = 3, jatekosok = 3,
+	csatlakozz = 3, csatlakozni = 3, csatlakoznal = 3, csatlakozzatok = 3,
+	jelentkezz = 3, jelentkezni = 3, jelentkezes = 3,
+	magyar = 3, magyarok = 3, magyarul = 3, magyarorszag = 2,
+	baratsagos = 3, barati = 2,
+	hangulat = 2, tapasztalat = 2, tapasztalattal = 2,
+	varunk = 2, varunkra = 2,
+	elott = 2, elotte = 2,
+	whispeld = 2, whisperelj = 2, irj = 1, irjatok = 2,
+	guildunk = 2, guildbe = 2, guildunkbe = 2,
+	raidelunk = 2, raidek = 2, raidunk = 2,
+	lenni = 1, akkor = 1,
+	szia = 1,
+}
+
+-- Lithuanian recruitment spam (often without diacritics: iesko, zaideju).
+local LT_WEIGHT = {
+	lietuvos = 3, lietuva = 3, lietuviu = 3, lietuviskai = 3, lietuviams = 3,
+	guildas = 3, gildija = 3, gildijos = 3,
+	iesko = 3, ieskome = 3, ieskom = 3, ieskoma = 3,
+	nauju = 3, naujus = 3, naujas = 2, nauja = 1, nauji = 2,
+	patyrusiu = 3, patyrusius = 3, patyre = 2, patyrusiems = 3,
+	zaideju = 3, zaidejus = 3, zaidejas = 3, zaidejai = 3, zaidejams = 3,
+	kvieciame = 3, kviecia = 3, kvieciu = 2,
+	prisijunk = 3, prisijunkite = 3, prisijungti = 3,
+	nariu = 2, narius = 2, nariai = 2,
+	aktyviu = 2, aktyvus = 2, aktyviems = 2,
+	raidui = 2, raidams = 2,
+	progressui = 2, progressas = 1,
+	sveiki = 1, labas = 1,
+	norintys = 2, norincius = 2,
+	rasome = 2, rasykite = 2,
+	whisperiu = 2, whisperinkite = 2,
+}
+
 local function WordListScore(folded, weights)
 	local score, hits = 0, 0
 	local seen = {}
@@ -715,6 +772,14 @@ end
 
 local function IsFrenchText(msg)
 	return IsWordListText(msg, FR_WEIGHT)
+end
+
+local function IsHungarianText(msg)
+	return IsWordListText(msg, HU_WEIGHT)
+end
+
+local function IsLithuanianText(msg)
+	return IsWordListText(msg, LT_WEIGHT)
 end
 
 local function IsLatinAmericaText(msg)
@@ -779,6 +844,16 @@ local function LanguageBlocked(event, msg, channelLine, channelName)
 			return true, "French"
 		end
 	end
+	if Cfg("langHungarian", false) and LanguageChannelEnabled("langHungarian", channelKey) then
+		if IsHungarianText(msg) then
+			return true, "Hungarian"
+		end
+	end
+	if Cfg("langLithuanian", false) and LanguageChannelEnabled("langLithuanian", channelKey) then
+		if IsLithuanianText(msg) then
+			return true, "Lithuanian"
+		end
+	end
 	if Cfg("langLatin", false) and LanguageChannelEnabled("langLatin", channelKey) then
 		if IsLatinAmericaText(msg) then
 			return true, "Latin"
@@ -790,6 +865,8 @@ end
 CF.IsRussianText = IsRussianText
 CF.IsBulgarianText = IsBulgarianText
 CF.IsFrenchText = IsFrenchText
+CF.IsHungarianText = IsHungarianText
+CF.IsLithuanianText = IsLithuanianText
 CF.IsLatinAmericaText = IsLatinAmericaText
 CF.LanguageChannelKey = LanguageChannelKey
 
@@ -896,13 +973,20 @@ local function Evaluate(event, msg, author, language, channelLine, channelName, 
 end
 CF.Evaluate = Evaluate
 
-local function Record(event, msg, author, channelName, reason, kind, button)
-	stats.total = stats.total + 1
+local function BumpStats(bucket, kind, button)
+	if type(bucket) ~= "table" then return end
+	bucket.total = (bucket.total or 0) + 1
 	if kind == "button" and button then
-		stats.buttons[button] = (stats.buttons[button] or 0) + 1
-	elseif kind and stats[kind] then
-		stats[kind] = stats[kind] + 1
+		if type(bucket.buttons) ~= "table" then bucket.buttons = {} end
+		bucket.buttons[button] = (bucket.buttons[button] or 0) + 1
+	elseif kind and bucket[kind] ~= nil then
+		bucket[kind] = (bucket[kind] or 0) + 1
 	end
+end
+
+local function Record(event, msg, author, channelName, reason, kind, button)
+	BumpStats(stats, kind, button)
+	BumpStats(LifetimeTable(), kind, button)
 	logPos = logPos % CF.LOG_SIZE + 1
 	local where = gsub(tostring(event or ""), "^CHAT_MSG_", "")
 	if channelName and channelName ~= "" then where = channelName end
@@ -1266,15 +1350,75 @@ function CF.GetStats()
 	return stats
 end
 
-function CF.StatsLines()
-	local lines = {
-		format("Hidden this session: %d", stats.total),
-		format("  global list: %d, duplicates: %d, opposite faction: %d", stats.global, stats.throttle, stats.faction),
-		format("  soft-ignore: %d, languages: %d", stats.ignore or 0, stats.language or 0),
-	}
-	local list = CF.GetChannels()
+function CF.GetLifetimeStats()
+	return LifetimeTable() or EmptyLifetimeStats()
+end
+
+function CF.ResetLifetimeStats()
+	local g = ChatFilterGlobal()
+	if not g then return false end
+	g.lifetime = EmptyLifetimeStats()
+	return true
+end
+
+-- Ordered categories for Stats UI / text dump.
+CF.STAT_CATEGORIES = {
+	{ key = "global", label = "Global List" },
+	{ key = "throttle", label = "Duplicates" },
+	{ key = "faction", label = "Opposite Faction" },
+	{ key = "ignore", label = "Soft-Ignore" },
+	{ key = "language", label = "Languages" },
+}
+
+-- Button rows for a stats bucket: current buttons first, then retired names.
+function CF.StatsButtonRows(bucket)
+	local out = {}
+	local seen = {}
+	local list = CF.GetChannels and CF.GetChannels() or {}
+	local buttons = (bucket and bucket.buttons) or {}
+	local i
 	for i = 1, #list do
-		lines[#lines + 1] = format("  button %s: %d", list[i].name, stats.buttons[list[i].name] or 0)
+		local name = list[i].name
+		if type(name) == "string" and name ~= "" and not seen[name] then
+			seen[name] = true
+			out[#out + 1] = {
+				name = name,
+				count = buttons[name] or 0,
+				on = list[i].on and true or false,
+			}
+		end
+	end
+	local orphans = {}
+	for name, count in pairs(buttons) do
+		if type(name) == "string" and name ~= "" and not seen[name] then
+			orphans[#orphans + 1] = { name = name, count = count or 0, on = false, retired = true }
+		end
+	end
+	table.sort(orphans, function(a, b) return lower(a.name) < lower(b.name) end)
+	for i = 1, #orphans do
+		out[#out + 1] = orphans[i]
+	end
+	return out
+end
+
+function CF.StatsLines(bucket, title)
+	bucket = bucket or stats
+	title = title or "Hidden This Session"
+	local lines = {
+		format("%s: %d", title, bucket.total or 0),
+		format("  Global List: %d, Duplicates: %d, Opposite Faction: %d",
+			bucket.global or 0, bucket.throttle or 0, bucket.faction or 0),
+		format("  Soft-Ignore: %d, Languages: %d", bucket.ignore or 0, bucket.language or 0),
+	}
+	local rows = CF.StatsButtonRows(bucket)
+	local btnTotal = 0
+	local i
+	for i = 1, #rows do
+		btnTotal = btnTotal + (rows[i].count or 0)
+	end
+	lines[#lines + 1] = format("  Buttons: %d", btnTotal)
+	for i = 1, #rows do
+		lines[#lines + 1] = format("    %s: %d", rows[i].name, rows[i].count or 0)
 	end
 	return lines
 end

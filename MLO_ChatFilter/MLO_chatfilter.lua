@@ -109,11 +109,15 @@ function def:slash(msg)
 		return
 	end
 	if cmd == "stats" then
-		local lines = CF.StatsLines()
-		self:Print(CF.Esc(lines[1]))
-		for i = 2, #lines do
-			DEFAULT_CHAT_FRAME:AddMessage(CF.Esc(lines[i]))
+		local function Dump(lines)
+			self:Print(CF.Esc(lines[1]))
+			local i
+			for i = 2, #lines do
+				DEFAULT_CHAT_FRAME:AddMessage(CF.Esc(lines[i]))
+			end
 		end
+		Dump(CF.StatsLines(CF.GetStats(), "Hidden This Session"))
+		Dump(CF.StatsLines(CF.GetLifetimeStats(), "Hidden All Time"))
 		return
 	end
 	if cmd == "reset" then
@@ -159,7 +163,11 @@ if _G.MLO and _G.MLO.RegisterPlugin then
 	P = _G.MLO:RegisterPlugin(def) or P
 end
 
--- Right-click a name in chat: "Ignore +" under Blizzard's Ignore (taint-safe).
+-- Soft-ignore: Ignore tab + slash + Shift+click player link while Ignore tab is open.
+-- No UnitPopup hooks (those block Target on 3.3.5a).
 if CF.EnsureSoftIgnoreMenu then
 	CF.EnsureSoftIgnoreMenu()
+end
+if CF.EnsureSoftIgnoreLinkHook then
+	CF.EnsureSoftIgnoreLinkHook()
 end

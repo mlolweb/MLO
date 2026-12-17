@@ -99,7 +99,7 @@ function CF.BuildSettingsTabs()
 		{
 			type = "description",
 			fontSize = "small",
-			label = "Hide messages based on languages. Party, raid, guild and battleground chat is never filtered. Each language has its own channel list. Latin, French and Bulgarian need two or more of their own words, so one casual word is not hidden.",
+			label = "Hide messages based on languages. Party, raid, guild and battleground chat is never filtered. Each language has its own channel list. Latin, French, Bulgarian, Hungarian and Lithuanian need two or more of their own words, so one casual word is not hidden.",
 		},
 		Tog("langRussian", "Russian",
 			"Hide messages that contain Cyrillic (Russian) script."),
@@ -111,6 +111,12 @@ function CF.BuildSettingsTabs()
 	languagesSettings[#languagesSettings + 1] = Tog("langFrench", "French",
 		"Hide French recruitment chat. Needs two or more French words.")
 	AppendAll(languagesSettings, LangChannelToggles("langFrench"))
+	languagesSettings[#languagesSettings + 1] = Tog("langHungarian", "Hungarian",
+		"Hide Hungarian recruitment chat. Needs two or more Hungarian words.")
+	AppendAll(languagesSettings, LangChannelToggles("langHungarian"))
+	languagesSettings[#languagesSettings + 1] = Tog("langLithuanian", "Lithuanian",
+		"Hide Lithuanian recruitment chat. Needs two or more Lithuanian words.")
+	AppendAll(languagesSettings, LangChannelToggles("langLithuanian"))
 	languagesSettings[#languagesSettings + 1] = Tog("langLatin", "Latin",
 		"Hide Latin American Spanish and Portuguese. Needs two or more of those words.")
 	AppendAll(languagesSettings, LangChannelToggles("langLatin"))
@@ -193,7 +199,7 @@ function CF.BuildSettingsTabs()
 				{
 					type = "description",
 					fontSize = "small",
-					label = "Account-wide mute beyond Blizzard's ignore list. Shared by all characters. Silent (they are not told). Party, raid, guild and battleground chat is still shown.",
+					label = "Account-wide mute beyond Blizzard's ignore list. Shared by all characters. Silent (they are not told). Party, raid, guild and battleground chat is still shown. Add names below, with /mlo chatfilter ignore <name>, or Shift+click a player name in chat while this tab is open (fills the box, same idea as Blizzard's Add Ignore dialog). Right-click menu items are not used — they block Target.",
 				},
 				{
 					type = "custom",
@@ -250,14 +256,6 @@ function CF.BuildSettingsTabs()
 				},
 				{
 					type = "execute",
-					label = "Stats",
-					desc = "Session counters by filter.",
-					width = "half",
-					func = function() CF.ShowStatsPopup() end,
-					disabled = OnEnabled,
-				},
-				{
-					type = "execute",
 					label = "Export",
 					desc = "Copy global list and buttons as text.",
 					width = "half",
@@ -280,6 +278,56 @@ function CF.BuildSettingsTabs()
 					confirm = "Restore Chat Filter default rules and buttons?",
 					func = function()
 						CF.ResetDefaults()
+					end,
+					disabled = OnEnabled,
+				},
+			},
+		},
+		{
+			id = "stats",
+			label = "Stats",
+			settings = {
+				Hdr("Filter Stats"),
+				{
+					type = "description",
+					fontSize = "small",
+					label = "How many chat lines Chat Filter hid. This Session resets on reload. All Time is account-wide and kept across sessions.",
+				},
+				{
+					type = "custom",
+					height = function()
+						local n = 7
+						if CF.GetChannels then
+							n = math.max(n, #(CF.GetChannels() or {}))
+						end
+						local life = CF.GetLifetimeStats and CF.GetLifetimeStats()
+						local orphan = 0
+						if life and type(life.buttons) == "table" and CF.StatsButtonRows then
+							orphan = math.max(0, #CF.StatsButtonRows(life) - n)
+						end
+						-- Two blocks (session + all-time): title, total, 5 cats, Buttons header, rows.
+						local block = 28 + 22 + (5 * 18) + 22 + ((n + orphan) * 24) + 16
+						return math.max(320, block * 2 + 12)
+					end,
+					setup = function(host)
+						CF.StatsEditorMount(host)
+					end,
+					refresh = function()
+						CF.StatsEditorRefresh()
+					end,
+					teardown = function()
+						CF.StatsEditorUnmount()
+					end,
+				},
+				{
+					type = "execute",
+					label = "Reset All-Time",
+					desc = "Clear the account-wide All Time counters. This Session is not changed.",
+					confirm = "Reset Chat Filter all-time stats? This cannot be undone.",
+					func = function()
+						if CF.ResetLifetimeStats then CF.ResetLifetimeStats() end
+						if CF.StatsEditorRefresh then CF.StatsEditorRefresh() end
+						if ns.Window and ns.Window.RefreshAll then ns.Window.RefreshAll() end
 					end,
 					disabled = OnEnabled,
 				},
