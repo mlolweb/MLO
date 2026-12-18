@@ -46,7 +46,13 @@ Shows proc internal cooldowns on gear and action buttons, plus optional floating
 
 
 
-![ICD Tracker](media/icd-tracker.png)
+<p>
+  <a href="https://github.com/user-attachments/assets/52f8a767-d25b-4927-bc56-b8c0c72632b0"><img src="https://github.com/user-attachments/assets/45b48724-3126-4cb2-a69f-76e94f917c70" width="260" alt="ICD Tracker 1"></a>
+  <a href="https://github.com/user-attachments/assets/ffb426a3-1853-463b-8f42-34b089e77b4d"><img src="https://github.com/user-attachments/assets/3b3f94ab-c9cc-48d6-bc3e-1ce321b70686" width="260" alt="ICD Tracker 2"></a>
+  <a href="https://github.com/user-attachments/assets/ce9b81c0-153b-4558-aaec-37a20881c5ec"><img src="https://github.com/user-attachments/assets/5aabe275-405d-41d6-8381-b8aa22fd3a7a" width="260" alt="ICD Tracker 3"></a>
+  <a href="https://github.com/user-attachments/assets/9b15cf2f-4ffb-484f-ad2e-12e502d1199f"><img src="https://github.com/user-attachments/assets/848184ef-d173-4ea1-89ec-df5767a23a36" width="260" alt="ICD Tracker 4"></a>
+  <a href="https://github.com/user-attachments/assets/95e03b27-c169-4805-9f84-41ecd3161c35"><img src="https://github.com/user-attachments/assets/1d53a048-4973-4911-ba10-53b941ca5280" width="260" alt="ICD Tracker 5"></a>
+</p>
 
 ***
 
@@ -90,7 +96,12 @@ Inspired by Leatrix Plus for 3.3.5, then rebuilt inside MLO. The feature is smal
 
 
 
-![Extra Settings](media/extra-settings.png)
+<p>
+  <a href="https://github.com/user-attachments/assets/43101ba1-4b75-4aec-8920-a94f75002029"><img src="https://github.com/user-attachments/assets/0e066a9e-22c2-4181-b77b-305021386754" width="260" alt="Extra Settings 1"></a>
+  <a href="https://github.com/user-attachments/assets/647f5739-a78c-43ad-92e3-925f3102722c"><img src="https://github.com/user-attachments/assets/0c3cab71-c73c-44d9-9eb1-72ffc204e08e" width="260" alt="Extra Settings 2"></a>
+  <a href="https://github.com/user-attachments/assets/41fa8bd4-46b7-47f9-9334-a8665ae5a1de"><img src="https://github.com/user-attachments/assets/0546848c-86d6-4559-9edb-6ac9ff9d25bb" width="260" alt="Extra Settings 3"></a>
+  <a href="https://github.com/user-attachments/assets/300e1bd9-8711-49f7-ba32-fd6efcc64878"><img src="https://github.com/user-attachments/assets/c485fef6-6565-4285-9ea6-70fa71db7ae2" width="260" alt="Extra Settings 4"></a>
+</p>
 
 ***
 
@@ -123,7 +134,9 @@ Same job as SnowfallKeyPress, rebuilt for less overhead and a clearer setup. Pic
 
 
 
-![Faster Key Press](media/faster-key-press.png)
+<p>
+  <a href="https://github.com/user-attachments/assets/1fc9c57c-938e-4629-90cd-5ac9774806d9"><img src="https://github.com/user-attachments/assets/de902cb0-3c8d-4e19-8a30-2212e5f0e6c2" width="260" alt="Faster Key Press"></a>
+</p>
 
 ***
 
