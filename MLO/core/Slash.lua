@@ -30,7 +30,7 @@ function Slash.Help()
 	MLO:Print("commands:")
 	local lines = {
 		{ "/mlo", "toggle the window" },
-		{ "/mlo settings | profiles", "open that page" },
+		{ "/mlo about | settings | profiles", "open that page" },
 		{ "/mlo enable <plugin>", "enable a plugin" },
 		{ "/mlo disable <plugin>", "disable a plugin" },
 		{ "/mlo reset [plugin]", "reset a plugin, or the whole profile" },
@@ -53,7 +53,7 @@ function Slash.Handle(msg)
 		Slash.Help()
 	elseif cmd == "version" then
 		MLO:Print("v" .. MLO.version .. " - Created by Sorcher @ Icecrown")
-	elseif cmd == "settings" then
+	elseif cmd == "about" or cmd == "settings" then
 		MLO:OpenWindow("__general")
 	elseif cmd == "profiles" then
 		MLO:OpenWindow("__profiles")

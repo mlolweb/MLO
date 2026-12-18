@@ -29,6 +29,13 @@ local function AdapterKey(adapter)
 	return adapter and (adapter.id or adapter.name) or "?"
 end
 
+local function VersionPageKey(a)
+	if not a then return nil end
+	if a.id == "__general" then return "hub" end
+	if a.isPlugin and a.id then return a.id end
+	return nil
+end
+
 local function EvalSettingsList(settings, adapter)
 	if type(settings) == "function" then
 		local ok, res = pcall(settings, adapter)
@@ -134,6 +141,32 @@ function R.Init(parentPane)
 	header.version = T.Text(child, 11, C.dim)
 	header.version:SetWordWrap(false)
 	header.version:SetPoint("BOTTOMLEFT", header.title, "BOTTOMRIGHT", 8, 2)
+	header.updateBtn = CreateFrame("Button", nil, child)
+	header.updateBtn:SetHeight(18)
+	header.updateBtn:Hide()
+	T.Backdrop(header.updateBtn, C.widget, C.border)
+	T.OnAccent(header.updateBtn, function(self, r, g, b)
+		self:SetBackdropBorderColor(r, g, b, 1)
+	end)
+	header.updateBtn.text = T.Text(header.updateBtn, 11)
+	header.updateBtn.text:SetPoint("CENTER", 0, 0)
+	header.updateBtn.text:SetText("New version available")
+	header.updateBtn:SetScript("OnClick", function()
+		local key = VersionPageKey(current)
+		local remote = key and ns.VersionSync and ns.VersionSync.GetRemoteVersion and ns.VersionSync.GetRemoteVersion(key)
+		if not remote or remote == "" then return end
+		PlaySound("igMainMenuOptionCheckBoxOn")
+		if W.ShowVersionDownload then W.ShowVersionDownload(remote) end
+	end)
+	header.updateBtn:SetScript("OnEnter", function(self)
+		self:SetBackdropColor(unpack(C.widgetHover))
+		local remote = self.remote
+		T.Tooltip(self, "New version available", remote and ("Download v" .. remote) or nil)
+	end)
+	header.updateBtn:SetScript("OnLeave", function(self)
+		self:SetBackdropColor(unpack(C.widget))
+		T.HideTooltip()
+	end)
 	header.desc = T.Text(child, 12, C.dim)
 	header.desc:SetWordWrap(true)
 	header.desc:SetJustifyH("LEFT")
@@ -208,9 +241,8 @@ function R.Current() return current end
 local function PageTitle(a)
 	if a and a.id == "extrasettings" and ns.ExtraSettings and ns.ExtraSettings.RefreshDisplayName then
 		ns.ExtraSettings.RefreshDisplayName(a)
-		return a.pageTitle or a.name or ""
 	end
-	return a and (a.name or "") or ""
+	return a and (a.pageTitle or a.name or "") or ""
 end
 
 local FKP_ELVUI_WARN = "ElvUI detected: only enable this if the similar feature in ElvUI > Keybinds window is disabled."
@@ -247,6 +279,24 @@ function R.UpdateHeader()
 		header.switch:Hide()
 	end
 	header.version:SetText(v)
+	local key = VersionPageKey(a)
+	local remote = nil
+	if key and ns.VersionSync and ns.VersionSync.HasUpdate and ns.VersionSync.HasUpdate(key) then
+		remote = ns.VersionSync.GetRemoteVersion(key)
+	end
+	if remote and remote ~= "" and header.updateBtn then
+		header.updateBtn.remote = remote
+		header.updateBtn:Show()
+	elseif header.updateBtn then
+		header.updateBtn.remote = nil
+		header.updateBtn:Hide()
+	end
+end
+
+function R.RefreshVersion()
+	if not current or not header then return end
+	R.UpdateHeader()
+	R.Layout()
 end
 
 -- Positions the rows; safe to call again when text heights settle.
@@ -262,7 +312,25 @@ function R.Layout()
 	-- title auto-width (capped) so the version label sits right after the text, not at the far edge
 	header.title:SetWidth(0)
 	local tw = header.title:GetStringWidth() or 0
-	header.title:SetWidth(math.min(tw + 4, width - 160))
+	local cap = width - 160
+	if header.updateBtn and header.updateBtn:IsShown() then
+		local bw = (header.updateBtn.text:GetStringWidth() or 130) + 24
+		cap = cap - bw
+		if cap < 80 then cap = 80 end
+	end
+	header.title:SetWidth(math.min(tw + 4, cap))
+	if header.updateBtn then
+		header.updateBtn:ClearAllPoints()
+		if header.updateBtn:IsShown() then
+			local bw = (header.updateBtn.text:GetStringWidth() or 130) + 16
+			if bw < 120 then bw = 120 end
+			header.updateBtn:SetWidth(bw)
+			local anchor = header.version
+			local vtext = header.version:GetText()
+			if not vtext or vtext == "" then anchor = header.title end
+			header.updateBtn:SetPoint("BOTTOMLEFT", anchor, "BOTTOMRIGHT", 8, -1)
+		end
+	end
 	header.desc:SetWidth(width)
 	local dh = 0
 	if header.desc:GetText() and header.desc:GetText() ~= "" then
@@ -306,7 +374,7 @@ function R.Layout()
 	end
 	for i, rec in ipairs(active) do
 		local w, e = rec.widget, rec.entry
-		local isHalf = e.width == "half" and e.type ~= "header" and e.type ~= "description"
+		local isHalf = e.width == "half" and e.type ~= "header" and e.type ~= "description" and e.type ~= "linktext"
 		local indent, innerHalf = RowMetrics(e)
 		local bot = tonumber(e.bottomPadding) or 0
 		if isHalf and col == 1 then
@@ -459,7 +527,7 @@ function R.Render(adapter, keepScroll)
 					if indent < 0 then indent = 0 end
 					local inner = max(width - indent, 80)
 					local innerHalf = (inner - HALF_GAP) / 2
-					local isHalf = e.width == "half" and kind ~= "header" and kind ~= "description" and kind ~= "custom"
+					local isHalf = e.width == "half" and kind ~= "header" and kind ~= "description" and kind ~= "linktext" and kind ~= "custom"
 					local w = W.Acquire(kind, container, e, adapter, isHalf and innerHalf or inner)
 					W.Refresh(w)
 					active[#active + 1] = { widget = w, entry = e }

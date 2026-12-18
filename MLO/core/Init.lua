@@ -7,8 +7,9 @@ _G.MLO = MLO
 ns.MLO = MLO
 
 MLO.name = "MLO"
--- Set here, not from the TOC. 3.3.5 keeps the TOC version from client startup, so /reload would still print the old number.
-MLO.version = "1.0"
+-- Placeholder until MLO.lua assigns FeatureVersions.hub (TOC Version is stale across /reload on 3.3.5).
+MLO.version = "0.0"
+MLO.FeatureVersions = MLO.FeatureVersions or {}
 MLO.author = "Sorcher @ Icecrown"
 
 -- Message bus: MLO:RegisterMessage / UnregisterMessage / UnregisterAllMessages / SendMessage

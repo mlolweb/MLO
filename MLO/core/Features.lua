@@ -266,13 +266,14 @@ function Features.GetAdapter(id)
 	if not f then return nil end
 	local stub = stubs[id]
 	if stub then return stub end
+	local fv = MLO.FeatureVersions and MLO.FeatureVersions[f.id]
 	stub = {
 		id = f.id,
 		name = f.name,
 		category = f.category,
 		desc = f.desc,
 		icon = f.icon,
-		version = "",
+		version = (fv ~= nil and tostring(fv) ~= "") and tostring(fv) or "",
 		isPlugin = true,
 		isFeatureStub = true,
 		reloadOnToggle = true,

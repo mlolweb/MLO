@@ -15,7 +15,7 @@ local P
 local def = {
 	id = "extrasettings",
 	name = "Extra Settings",
-	version = "1.0",
+	version = MLO.FeatureVersions and MLO.FeatureVersions.extrasettings or "",
 	category = "General",
 	desc = "Small quality-of-life options: quests, vendors, chat, frames, minimap and more.",
 	icon = "Interface\\Icons\\INV_Misc_Gear_02",

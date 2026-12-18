@@ -362,10 +362,11 @@ end
 
 local SyncSavedDistance
 
-local scanner = CreateFrame("Frame")
-scanner:Hide()
-scanner:SetScript("OnUpdate", function(_, elapsed)
+local function OnScannerUpdate(_, elapsed)
 	if not active or not WorldFrame then return end
+	-- The loading screen calls OnUpdate with elapsed 0 in a loop until the UI
+	-- stops changing. Scanning or moving plates there never lets login finish.
+	if not elapsed or elapsed <= 0 then return end
 	local n = WorldFrame:GetNumChildren()
 	if n ~= lastN then
 		lastN = n
@@ -394,6 +395,20 @@ scanner:SetScript("OnUpdate", function(_, elapsed)
 		for plate, st in pairs(plates) do
 			if (st.iconShift or 0) ~= 0 and plate:IsShown() then ApplyIconShift(plate, st) end
 		end
+	end
+end
+
+local scannerBusy = false
+local scanner = CreateFrame("Frame")
+scanner:Hide()
+scanner:SetScript("OnUpdate", function(self, elapsed)
+	if scannerBusy then return end
+	scannerBusy = true
+	local ok, err = pcall(OnScannerUpdate, self, elapsed)
+	scannerBusy = false
+	if not ok and not errShown then
+		errShown = true
+		Print("update error (shown once): " .. tostring(err))
 	end
 end)
 

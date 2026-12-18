@@ -58,7 +58,7 @@ end
 local def = {
 	id = "nameplates",
 	name = "Nameplates",
-	version = "1.0",
+	version = MLO.FeatureVersions and MLO.FeatureVersions.nameplates or "",
 	category = "Interface",
 	desc = "Keeps nameplates above characters as you zoom the camera.",
 	icon = "Interface\\Icons\\Ability_Hunter_MarkedForDeath",

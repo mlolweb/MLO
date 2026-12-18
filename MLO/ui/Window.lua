@@ -48,6 +48,13 @@ local function CreateRow(parent)
 	r.icon:SetWidth(16); r.icon:SetHeight(16)
 	r.icon:SetPoint("LEFT", 10, 0)
 	r.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+	r.up = r:CreateTexture(nil, "OVERLAY")
+	r.up:SetTexture("Interface\\Buttons\\Arrow-Up-Up")
+	r.up:SetWidth(14)
+	r.up:SetHeight(14)
+	r.up:SetVertexColor(0.35, 0.85, 0.45, 1)
+	r.up:SetPoint("LEFT", 8, 0)
+	r.up:Hide()
 	r.text = T.Text(r, 12)
 	r.text:SetWordWrap(false)
 	r.text:SetPoint("LEFT", r.icon, "RIGHT", 8, 0)
@@ -69,7 +76,11 @@ local function CreateRow(parent)
 	r.switch:SetScript("OnLeave", T.HideTooltip)
 	r:SetScript("OnEnter", function(self)
 		if self.id ~= selected then self.bg:SetVertexColor(1, 1, 1, 0.05) end
-		if self.tip and self.tip ~= "" then T.Tooltip(self, self.text:GetText(), self.tip) end
+		local tip = self.tip or ""
+		if self.updateTip and self.updateTip ~= "" then
+			if tip ~= "" then tip = tip .. "\n\n" .. self.updateTip else tip = self.updateTip end
+		end
+		if tip ~= "" then T.Tooltip(self, self.text:GetText(), tip) end
 	end)
 	r:SetScript("OnLeave", function(self)
 		if self.id ~= selected then self.bg:SetVertexColor(1, 1, 1, 0) end
@@ -105,6 +116,34 @@ local function StyleRow(r)
 	if isSel then r.text:SetTextColor(1, 1, 1) end
 end
 
+local function VersionKeyForRow(id, isPlugin)
+	if id == "__general" then return "hub" end
+	if isPlugin then return id end
+	return nil
+end
+
+local function ApplyVersionMark(r, width)
+	local key = VersionKeyForRow(r.id, r.isPlugin)
+	local remote = nil
+	if key and ns.VersionSync and ns.VersionSync.HasUpdate and ns.VersionSync.HasUpdate(key) then
+		remote = ns.VersionSync.GetRemoteVersion(key)
+	end
+	local shift = 0
+	if remote and remote ~= "" then
+		r.up:Show()
+		r.icon:ClearAllPoints()
+		r.icon:SetPoint("LEFT", 24, 0)
+		r.updateTip = "New version available (v" .. remote .. ")"
+		shift = 14
+	else
+		r.up:Hide()
+		r.icon:ClearAllPoints()
+		r.icon:SetPoint("LEFT", 10, 0)
+		r.updateTip = nil
+	end
+	r.text:SetWidth(width - (r.isPlugin and 74 or 40) - shift)
+end
+
 function Win.RefreshSidebar()
 	if not frame then return end
 	local child = sidebarPane.child
@@ -131,14 +170,14 @@ function Win.RefreshSidebar()
 		r:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
 		r.icon:SetTexture(icon or "Interface\\Icons\\INV_Misc_QuestionMark")
 		r.text:SetText(name)
-		r.text:SetWidth(width - (isPlugin and 74 or 40))
 		if isPlugin then r.switch:Show() else r.switch:Hide() end
+		ApplyVersionMark(r, width)
 		StyleRow(r)
 		r:Show()
 		y = y + ROW_H + 2
 	end
 	cat("MLO")
-	row("__general", "Settings", "Interface\\Icons\\INV_Misc_Gear_01", false)
+	row("__general", "About", "Interface\\Icons\\INV_Misc_Gear_01", false)
 	row("__profiles", "Profiles", "Interface\\Icons\\INV_Misc_Book_09", false)
 	-- features from catalog (always listed); loaded plugins supply live adapters
 	local cats, byCat = {}, {}
@@ -746,6 +785,14 @@ function Win.OnPluginsChanged()
 	if not frame:IsShown() then dirty = true return end
 	Win.RefreshSidebar()
 	UpdateBanner()
+end
+
+function Win.OnVersionsChanged()
+	if not frame then return end
+	Win.RefreshSidebar()
+	if ns.Renderer and ns.Renderer.RefreshVersion then
+		ns.Renderer.RefreshVersion()
+	end
 end
 
 function Win.OnPluginStateChanged(P)

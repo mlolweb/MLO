@@ -17,6 +17,7 @@ core\Plugins.lua
 core\Features.lua
 core\DB.lua
 core\Slash.lua
+core\VersionSync.lua
 
 ui\Theme.lua
 ui\Widgets.lua

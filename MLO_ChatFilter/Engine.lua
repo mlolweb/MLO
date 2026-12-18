@@ -517,9 +517,10 @@ end
 -- Russian: count real Cyrillic letters (UTF-8 U+0400–04FF). Need enough
 -- letters that a single pasted glyph cannot false-trigger.
 --
--- Latin / French / Bulgarian / Hungarian / Lithuanian: share the Latin alphabet
--- with English. A message matches only when it contains two or more distinct
--- lexicon words, so one casual word ("hola", "bonjour", "szia", "labas") is kept.
+-- Latin / French / Bulgarian / Hungarian / Lithuanian / Iranian: share the Latin
+-- alphabet with English. A message matches only when it contains two or more
+-- distinct lexicon words, so one casual word ("hola", "bonjour", "szia",
+-- "labas", "salam") is kept.
 ---------------------------------------------------------------------------
 local RU_MIN_LETTERS = 3
 local RU_MIN_RATIO = 0.35 -- of letters that are Cyrillic, when mixed
@@ -645,6 +646,16 @@ local LATAM_WEIGHT = {
 	dona = 2, donar = 2, doname = 3, montura = 3, monturas = 3,
 	maestro = 2, hermana = 2, hermano = 2, hermandad = 3,
 	grupo = 2, nivel = 1, guilde = 2, guilda = 2, recluta = 3, reclutando = 3,
+	reclutamos = 3, reclutan = 3, recluto = 2,
+	buscamos = 3, buscan = 2, busca = 2,
+	jugador = 3, jugadores = 3, jugadora = 3, jugadoras = 3,
+	nuestros = 2, nuestras = 2, nuestro = 1, nuestra = 1,
+	horario = 3, horarios = 3,
+	espana = 3, espanola = 3, espanoles = 3, espanolas = 3,
+	activos = 2, activo = 2, activas = 2, activa = 1,
+	comprometidos = 3, comprometido = 3, comprometidas = 3, comprometida = 3,
+	ganas = 2,
+	progresar = 3, progreso = 2, progresando = 2,
 	tanke = 2, tanque = 2, sanador = 2, sanadores = 2, dpsero = 2, dpsera = 2,
 	hardmode = 1, hermode = 1, -- often paired with ES words on Icecrown
 	-- Portuguese
@@ -735,6 +746,27 @@ local LT_WEIGHT = {
 	whisperiu = 2, whisperinkite = 2,
 }
 
+-- Iranian / Farsi recruitment spam in Latin script (Finglish). Skip "salam".
+local IR_WEIGHT = {
+	irani = 3, iran = 3, iranian = 2, farsi = 3, persian = 1,
+	baraye = 3, baray = 2, bara = 2,
+	kardane = 3, kardan = 2, konid = 2, konam = 1, mikonim = 2,
+	haye = 2, hayee = 2,
+	khod = 2, khodemun = 2, khodemon = 2, khodemoon = 2,
+	mipazirad = 3, mipazire = 3, mipazirim = 3, mipaziram = 2,
+	etelaate = 3, etelaat = 3, etela = 2, ettelaat = 3, ettelaate = 3,
+	bishtar = 3, bishtare = 2,
+	bedin = 3, bedid = 3, bedeh = 2, bedein = 3,
+	wissp = 1, wisper = 1, wisp = 1,
+	mikhaym = 3, mikhahim = 3, mikham = 2, mikhad = 2, mikhan = 2,
+	lotfan = 2, mamnoon = 2, tashakor = 2,
+	niaz = 2, niazmand = 2,
+	darim = 2, hastim = 2, hastam = 1,
+	dustan = 2, doostan = 2,
+	begid = 2, begu = 1, begoo = 1,
+	salam = 1,
+}
+
 local function WordListScore(folded, weights)
 	local score, hits = 0, 0
 	local seen = {}
@@ -788,6 +820,10 @@ local function IsLithuanianText(msg)
 	return IsWordListText(msg, LT_WEIGHT)
 end
 
+local function IsIranianText(msg)
+	return IsWordListText(msg, IR_WEIGHT)
+end
+
 local function IsLatinAmericaText(msg)
 	local raw = StripChatCodes(msg)
 	local cyr, latin = ScanScripts(raw)
@@ -838,8 +874,9 @@ local function LanguageBlocked(event, msg, channelLine, channelName)
 	local fr = Cfg("langFrench", false) and LanguageChannelEnabled("langFrench", channelKey)
 	local hu = Cfg("langHungarian", false) and LanguageChannelEnabled("langHungarian", channelKey)
 	local lt = Cfg("langLithuanian", false) and LanguageChannelEnabled("langLithuanian", channelKey)
+	local ir = Cfg("langIranian", false) and LanguageChannelEnabled("langIranian", channelKey)
 	local la = Cfg("langLatin", false) and LanguageChannelEnabled("langLatin", channelKey)
-	if not (ru or bg or fr or hu or lt or la) then return false end
+	if not (ru or bg or fr or hu or lt or ir or la) then return false end
 
 	-- One strip, one script scan, one fold, shared by every enabled language.
 	local raw = StripChatCodes(msg)
@@ -852,13 +889,14 @@ local function LanguageBlocked(event, msg, channelLine, channelName)
 	end
 
 	local folded
-	if bg or fr or hu or lt or la then
+	if bg or fr or hu or lt or ir or la then
 		folded = FoldLatAm(raw)
 	end
 	if bg and WordListHit(folded, BG_WEIGHT) then return true, "Bulgarian" end
 	if fr and WordListHit(folded, FR_WEIGHT) then return true, "French" end
 	if hu and WordListHit(folded, HU_WEIGHT) then return true, "Hungarian" end
 	if lt and WordListHit(folded, LT_WEIGHT) then return true, "Lithuanian" end
+	if ir and WordListHit(folded, IR_WEIGHT) then return true, "Iranian" end
 	if la then
 		local letters = (cyr or 0) + (latin or 0)
 		local mostlyCyr = (cyr or 0) >= RU_MIN_LETTERS and ((latin or 0) == 0 or (letters > 0 and (cyr / letters) >= RU_MIN_RATIO))
@@ -874,6 +912,7 @@ CF.IsBulgarianText = IsBulgarianText
 CF.IsFrenchText = IsFrenchText
 CF.IsHungarianText = IsHungarianText
 CF.IsLithuanianText = IsLithuanianText
+CF.IsIranianText = IsIranianText
 CF.IsLatinAmericaText = IsLatinAmericaText
 CF.LanguageChannelKey = LanguageChannelKey
 

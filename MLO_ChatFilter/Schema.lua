@@ -118,6 +118,9 @@ function CF.BuildSettingsTabs()
 	languagesSettings[#languagesSettings + 1] = Tog("langLithuanian", "Lithuanian",
 		"Hide Lithuanian chat. Needs two or more Lithuanian words in the line.")
 	AppendAll(languagesSettings, LangChannelToggles("langLithuanian"))
+	languagesSettings[#languagesSettings + 1] = Tog("langIranian", "Iranian",
+		"Hide Iranian / Farsi chat written in Latin letters. Needs two or more matching words in the line.")
+	AppendAll(languagesSettings, LangChannelToggles("langIranian"))
 	languagesSettings[#languagesSettings + 1] = Tog("langLatin", "Latin",
 		"Hide Latin American Spanish and Portuguese. Needs two or more matching words in the line.")
 	AppendAll(languagesSettings, LangChannelToggles("langLatin"))

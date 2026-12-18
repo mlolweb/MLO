@@ -15,7 +15,7 @@ local P
 local def = {
 	id = "fasterkeypress",
 	name = "Faster Key Press",
-	version = "1.0",
+	version = MLO.FeatureVersions and MLO.FeatureVersions.fasterkeypress or "",
 	category = "Combat",
 	desc = "Make key bindings fire when you press the key, instead of when you release it.",
 	icon = "Interface\\Icons\\INV_Misc_Key_03",

@@ -204,7 +204,13 @@ function MLO:RegisterPlugin(def)
 
 	def.name = def.name and tostring(def.name) or id
 	def.category = def.category and tostring(def.category) or "Plugins"
-	def.version = def.version and tostring(def.version) or ""
+	-- Prefer hub FeatureVersions[id] when present (single source in MLO.lua).
+	local fv = MLO.FeatureVersions and MLO.FeatureVersions[id]
+	if fv ~= nil and tostring(fv) ~= "" then
+		def.version = tostring(fv)
+	else
+		def.version = def.version and tostring(def.version) or ""
+	end
 	def.desc = def.desc and tostring(def.desc) or ""
 	def.defaults = def.defaults or {}
 	def.settings = def.settings or {}

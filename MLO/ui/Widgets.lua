@@ -1,4 +1,4 @@
--- MLO - ui/Widgets.lua: pooled flat widgets (toggle, range, select, color, input, execute, header, description, custom)
+-- MLO - ui/Widgets.lua: pooled flat widgets (toggle, range, select, color, input, execute, header, description, linktext, custom)
 -- Created by Sorcher @ Icecrown
 local ADDON, ns = ...
 local MLO, U, T = ns.MLO, ns.Util, ns.Theme
@@ -835,6 +835,94 @@ Types.description = {
 	isStatic = true,
 }
 
+-- linktext: prefix + accent clickable word + suffix (single baseline; About links)
+local function LinkTextSize(e)
+	local fs = e and e.fontSize
+	if type(fs) == "number" then return fs end
+	return DESC_SIZE[fs] or 13
+end
+
+Types.linktext = {
+	create = function(parent)
+		local f = CreateFrame("Frame", nil, parent)
+		f.prefix = T.Text(f, 13, C.dim)
+		f.prefix:SetWordWrap(false)
+		f.prefix:SetJustifyV("MIDDLE")
+		f.link = CreateFrame("Button", nil, f)
+		f.link.label = T.Text(f.link, 13)
+		f.link.label:SetWordWrap(false)
+		f.link.label:SetJustifyV("MIDDLE")
+		f.link.uline = T.Tex(f.link, "ARTWORK")
+		f.link.uline:SetHeight(1)
+		f.link.uline:SetPoint("BOTTOMLEFT", 0, 1)
+		f.link.uline:SetPoint("BOTTOMRIGHT", 0, 1)
+		f.link.uline:Hide()
+		T.OnAccent(f.link, function(self, r, g, b)
+			self.label:SetTextColor(r, g, b)
+			self.uline:SetVertexColor(r, g, b, 1)
+		end)
+		f.link:SetScript("OnEnter", function(self)
+			self.uline:Show()
+			self.label:SetTextColor(1, 1, 1)
+		end)
+		f.link:SetScript("OnLeave", function(self)
+			self.uline:Hide()
+			local a = T.accent
+			self.label:SetTextColor(a[1], a[2], a[3])
+		end)
+		f.link:SetScript("OnClick", function(self)
+			local e = f.entry
+			if e and type(e.onClick) == "function" then
+				PlaySound("igMainMenuOptionCheckBoxOn")
+				U.SafeCall(e.onClick, f.adapter, e)
+			end
+		end)
+		f.suffix = T.Text(f, 13, C.dim)
+		f.suffix:SetWordWrap(false)
+		f.suffix:SetJustifyV("MIDDLE")
+		return f
+	end,
+	setup = function(f, width)
+		local e = f.entry
+		local size = LinkTextSize(e)
+		local h = size + 8
+		local path = T.FONT
+		f.prefix:SetFont(path, size, "")
+		f.link.label:SetFont(path, size, "")
+		f.suffix:SetFont(path, size, "")
+		f.prefix:SetTextColor(unpack(C.dim))
+		f.suffix:SetTextColor(unpack(C.dim))
+		local a = T.accent
+		f.link.label:SetTextColor(a[1], a[2], a[3])
+		local pre = tostring(U.Eval(e.prefix, f.adapter) or "")
+		local mid = tostring(U.Eval(e.link, f.adapter) or U.Eval(e.label, f.adapter) or "")
+		local suf = tostring(U.Eval(e.suffix, f.adapter) or "")
+		f.prefix:SetText(pre)
+		f.link.label:SetText(mid)
+		f.suffix:SetText(suf)
+		-- Same parent LEFT + y=0 so prefix / link / suffix share one baseline
+		local pw = f.prefix:GetStringWidth() or 0
+		local mw = f.link.label:GetStringWidth() or 0
+		f:SetWidth(width)
+		f:SetHeight(h)
+		f.link:SetWidth(max(mw, 1))
+		f.link:SetHeight(h)
+		f.prefix:ClearAllPoints()
+		f.prefix:SetPoint("LEFT", f, "LEFT", 0, 0)
+		f.link:ClearAllPoints()
+		f.link:SetPoint("LEFT", f, "LEFT", pw, 0)
+		f.link.label:ClearAllPoints()
+		f.link.label:SetPoint("LEFT", f.link, "LEFT", 0, 0)
+		f.suffix:ClearAllPoints()
+		f.suffix:SetPoint("LEFT", f, "LEFT", pw + mw, 0)
+	end,
+	measure = function(f)
+		return f:GetHeight() or 20
+	end,
+	refresh = function() end,
+	isStatic = true,
+}
+
 -- custom (plugin-owned host frame in the scroll pane) --------------------------------
 Types.custom = {
 	create = function(parent)
@@ -1049,4 +1137,129 @@ function W.CreateScrollPane(parent)
 	function pane:SetScroll(v) local _, hi = bar:GetMinMaxValues(); bar:SetValue(min(max(v or 0, 0), hi)) end
 	scroll:SetScript("OnSizeChanged", function() pane:Update() end)
 	return pane
+end
+
+---------------------------------------------------------------------------
+-- URL copy popup (Discord / CurseForge / version download)
+---------------------------------------------------------------------------
+local urlPopup
+
+-- title, optional desc, url; hint defaults to Ctrl+C copy line
+function W.ShowUrlPopup(title, desc, url)
+	title = tostring(title or "")
+	desc = (desc ~= nil and tostring(desc)) or ""
+	url = tostring(url or "")
+	if not urlPopup then
+		local f = CreateFrame("Frame", nil, UIParent)
+		f:SetFrameStrata("DIALOG")
+		f:SetWidth(420)
+		f:SetPoint("CENTER", UIParent, "CENTER", 0, 60)
+		f:EnableMouse(true)
+		T.Backdrop(f, C.bg, C.border)
+		f.title = T.Text(f, 14)
+		f.title:SetWordWrap(false)
+		f.title:SetPoint("TOPLEFT", 14, -12)
+		f.title:SetWidth(360)
+		T.OnAccent(f.title, function(self, r, g, b) self:SetTextColor(r, g, b) end)
+		f.close = CreateFrame("Button", nil, f)
+		f.close:SetWidth(22)
+		f.close:SetHeight(18)
+		f.close:SetPoint("TOPRIGHT", -8, -8)
+		T.Backdrop(f.close, C.widget, C.border)
+		f.close.text = T.Text(f.close, 12, C.dim)
+		f.close.text:SetPoint("CENTER", 0, 0)
+		f.close.text:SetText("x")
+		f.close:SetScript("OnClick", function()
+			f:Hide()
+			if f.edit then f.edit:ClearFocus() end
+		end)
+		f.close:SetScript("OnEnter", function(self)
+			self:SetBackdropColor(unpack(C.widgetHover))
+			self.text:SetTextColor(unpack(C.text))
+		end)
+		f.close:SetScript("OnLeave", function(self)
+			self:SetBackdropColor(unpack(C.widget))
+			self.text:SetTextColor(unpack(C.dim))
+		end)
+		f.desc = T.Text(f, 12, C.text)
+		f.desc:SetWordWrap(true)
+		f.desc:SetJustifyH("LEFT")
+		f.desc:SetPoint("TOPLEFT", 14, -36)
+		f.desc:SetWidth(392)
+		f.edit = CreateFrame("EditBox", nil, f)
+		f.edit:SetFont(T.FONT, 12, "")
+		f.edit:SetTextColor(unpack(C.text))
+		f.edit:SetAutoFocus(false)
+		f.edit:SetHeight(24)
+		f.edit:SetWidth(392)
+		f.edit:SetTextInsets(8, 8, 0, 0)
+		f.edit:SetJustifyH("LEFT")
+		f.edit:SetMultiLine(false)
+		T.Backdrop(f.edit, C.widget, C.border)
+		f.edit:SetScript("OnEscapePressed", function(self)
+			self:ClearFocus()
+			f:Hide()
+		end)
+		f.edit:SetScript("OnEnterPressed", function(self)
+			self:HighlightText()
+		end)
+		f.edit:SetScript("OnEditFocusGained", function(self)
+			self:HighlightText()
+		end)
+		f.edit:SetScript("OnTextChanged", function(self)
+			if self._lock then return end
+			local want = f.url or ""
+			if self:GetText() ~= want then
+				self._lock = true
+				self:SetText(want)
+				self._lock = false
+			end
+			self:HighlightText()
+		end)
+		f.hint = T.Text(f, 11, C.dim)
+		f.hint:SetWordWrap(false)
+		f.hint:SetWidth(392)
+		f.hint:SetText("Press Ctrl+C to copy the URL")
+		f:SetScript("OnShow", function(self)
+			self.edit:SetFocus()
+			self.edit:HighlightText()
+		end)
+		urlPopup = f
+	end
+	local f = urlPopup
+	f.url = url
+	f.title:SetText(title)
+	local y = -36
+	if desc ~= "" then
+		f.desc:SetText(desc)
+		f.desc:Show()
+		local dh = f.desc:GetStringHeight() or 14
+		if dh < 14 then dh = 14 end
+		y = -36 - dh - 10
+	else
+		f.desc:SetText("")
+		f.desc:Hide()
+		y = -40
+	end
+	f.edit:ClearAllPoints()
+	f.edit:SetPoint("TOPLEFT", 14, y)
+	f.hint:ClearAllPoints()
+	f.hint:SetPoint("TOPLEFT", 14, y - 30)
+	f:SetHeight((-y) + 54)
+	f.edit._lock = true
+	f.edit:SetText(url)
+	f.edit._lock = false
+	f:Show()
+	f.edit:SetFocus()
+	f.edit:HighlightText()
+end
+
+function W.ShowVersionDownload(version)
+	version = tostring(version or "")
+	local url = "https://www.curseforge.com/wow/addons/mlo"
+	if ns.VersionSync and ns.VersionSync.GetDownloadUrl then
+		local fromSync = ns.VersionSync.GetDownloadUrl()
+		if type(fromSync) == "string" and fromSync ~= "" then url = fromSync end
+	end
+	W.ShowUrlPopup("Download version " .. version, nil, url)
 end

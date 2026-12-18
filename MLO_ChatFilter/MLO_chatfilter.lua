@@ -15,7 +15,7 @@ local P
 local def = {
 	id = "chatfilter",
 	name = "Chat Filter",
-	version = "1.0",
+	version = MLO.FeatureVersions and MLO.FeatureVersions.chatfilter or "",
 	category = "General",
 	desc = "Hide spam and unwanted chat with filter rules, chat buttons, languages and soft-ignore.",
 	icon = "Interface\\Icons\\Spell_Holy_Silence",

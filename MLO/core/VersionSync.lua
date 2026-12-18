@@ -1,0 +1,445 @@
+-- MLO - core/VersionSync.lua: hidden MLOv1 feature-version announce
+-- Created by Sorcher @ Icecrown
+-- Wire IDs are append-only. Never renumber or insert. New features get the next free ID.
+local ADDON, ns = ...
+local MLO = ns.MLO
+
+local VS = {}
+ns.VersionSync = VS
+
+local CHANNEL_NAME = "MLOv1"
+local PREFIX = "MLOv1"
+local CMD_VERSION = "V"
+local SEND_GAP = 0.5
+local JOIN_RETRY = 1.5
+local CHECK_EVERY = 10
+local ANNOUNCE_COOLDOWN = 20
+local DOWNLOAD_URL = "https://www.curseforge.com/wow/addons/mlo"
+
+-- Stable wire IDs. Independent of sidebar / catalog order.
+local WIRE = {
+	{ id = 1, key = "hub" },
+	{ id = 2, key = "chatfilter" },
+	{ id = 3, key = "extrasettings" },
+	{ id = 4, key = "icdtracker" },
+	{ id = 5, key = "fasterkeypress" },
+	{ id = 6, key = "interruptbar" },
+	{ id = 7, key = "nameplates" },
+}
+
+local idToKey = {}
+local wireIndex
+for wireIndex = 1, #WIRE do
+	idToKey[WIRE[wireIndex].id] = WIRE[wireIndex].key
+end
+
+local frame
+local running = false
+local filterInstalled = false
+local channelId = nil
+local joinElapsed = 0
+local checkElapsed = 0
+local lastSendAt = 0
+local lastAnnounceAt = 0
+local pendingAnnounce = false
+local replyAt = nil
+local remoteNewer = {}
+
+local function featureKey(id)
+	if id == "__general" then return "hub" end
+	if type(id) ~= "string" or id == "" then return nil end
+	return id
+end
+
+function VS.GetDownloadUrl()
+	return DOWNLOAD_URL
+end
+
+function VS.HasUpdate(id)
+	local key = featureKey(id)
+	if not key then return false end
+	return remoteNewer[key] ~= nil
+end
+
+function VS.GetRemoteVersion(id)
+	local key = featureKey(id)
+	if not key then return nil end
+	return remoteNewer[key]
+end
+
+local function stripEscapes(text)
+	if type(text) ~= "string" then return text end
+	text = string.gsub(text, "|c%x%x%x%x%x%x%x%x", "")
+	text = string.gsub(text, "|r", "")
+	text = string.gsub(text, "|H.-|h(.-)|h", "%1")
+	text = string.gsub(text, "|T.-|t", "")
+	text = string.gsub(text, "|n", "")
+	text = string.gsub(text, "[\r\n]", "")
+	return text
+end
+
+local function normalizePayload(msg)
+	if type(msg) ~= "string" then return nil end
+	msg = stripEscapes(msg)
+	local hashAt = string.find(msg, PREFIX .. "#", 1, true)
+	local pipeAt = string.find(msg, PREFIX .. "|", 1, true)
+	local at = hashAt
+	if not at or (pipeAt and pipeAt < at) then
+		at = pipeAt
+	end
+	if not at then return nil end
+	msg = string.sub(msg, at)
+	local pipeHead = PREFIX .. "|"
+	if string.sub(msg, 1, #pipeHead) == pipeHead then
+		msg = string.gsub(msg, "|", "#")
+	end
+	return msg
+end
+
+-- Lua 5.1 patterns cannot repeat a capture, so "1.10" is checked by a scan.
+local function validVersion(text)
+	if type(text) ~= "string" or text == "" or #text > 16 then return false end
+	local i, n = 1, #text
+	local expectDigit = true
+	while i <= n do
+		local c = string.sub(text, i, i)
+		if c >= "0" and c <= "9" then
+			expectDigit = false
+		elseif c == "." then
+			if expectDigit then return false end
+			expectDigit = true
+		else
+			return false
+		end
+		i = i + 1
+	end
+	return not expectDigit
+end
+
+local function parseToken(token)
+	if type(token) ~= "string" then return nil end
+	local colon = string.find(token, ":", 1, true)
+	if not colon or colon < 2 then return nil end
+	local idText = string.sub(token, 1, colon - 1)
+	local ver = string.sub(token, colon + 1)
+	if not string.match(idText, "^%d+$") or not validVersion(ver) then return nil end
+	local id = tonumber(idText)
+	if not id or id < 1 or id > 999 or tostring(id) ~= idText then return nil end
+	return id, ver
+end
+
+local function parseAnnounce(msg)
+	local raw = normalizePayload(msg)
+	if not raw then return nil end
+	if string.sub(raw, 1, #PREFIX + 1) ~= (PREFIX .. "#") then return nil end
+	local rest = string.sub(raw, #PREFIX + 2)
+	local cmd, body = string.match(rest, "^([^#]+)#(.*)$")
+	if not cmd then
+		cmd = rest
+		body = ""
+	end
+	if cmd ~= CMD_VERSION then return nil end
+	local list = {}
+	if body ~= "" then
+		local token
+		for token in string.gmatch(body, "[^#]+") do
+			local id, ver = parseToken(token)
+			if id then
+				list[#list + 1] = { id, ver }
+			end
+		end
+	end
+	return list
+end
+
+local function splitVersion(text)
+	if not validVersion(text) then return nil end
+	local parts = {}
+	local part
+	for part in string.gmatch(text, "%d+") do
+		parts[#parts + 1] = tonumber(part) or 0
+	end
+	if #parts == 0 then return nil end
+	return parts
+end
+
+local function versionGreater(remote, localVer)
+	local remoteParts = splitVersion(remote)
+	local localParts = splitVersion(localVer)
+	if not remoteParts or not localParts then return false end
+	local n = #remoteParts
+	if #localParts > n then n = #localParts end
+	local i
+	for i = 1, n do
+		local rv = remoteParts[i] or 0
+		local lv = localParts[i] or 0
+		if rv ~= lv then return rv > lv end
+	end
+	return false
+end
+
+function VS.BuildAnnounce()
+	local fv = MLO.FeatureVersions
+	if type(fv) ~= "table" then return nil end
+	local parts = { PREFIX, CMD_VERSION }
+	local i
+	for i = 1, #WIRE do
+		local ver = fv[WIRE[i].key]
+		if validVersion(ver) then
+			parts[#parts + 1] = tostring(WIRE[i].id) .. ":" .. ver
+		end
+	end
+	if #parts < 3 then return nil end
+	return table.concat(parts, "#")
+end
+
+local function notifyUI()
+	if ns.Window and ns.Window.OnVersionsChanged then
+		ns.Window.OnVersionsChanged()
+		return
+	end
+	if ns.Renderer and ns.Renderer.RefreshVersion then
+		ns.Renderer.RefreshVersion()
+	end
+end
+
+local function consider(key, remoteVer)
+	local fv = MLO.FeatureVersions
+	local localVer = fv and fv[key]
+	if type(localVer) ~= "string" or localVer == "" then return false end
+	if not versionGreater(remoteVer, localVer) then return false end
+	local prev = remoteNewer[key]
+	if prev and not versionGreater(remoteVer, prev) then return false end
+	remoteNewer[key] = remoteVer
+	return true
+end
+
+local function requestAnnounce()
+	pendingAnnounce = true
+end
+
+local function scheduleReply()
+	local now = (type(GetTime) == "function" and GetTime()) or 0
+	if lastAnnounceAt <= 0 then
+		if not pendingAnnounce then requestAnnounce() end
+		return
+	end
+	local due = lastAnnounceAt + ANNOUNCE_COOLDOWN
+	if now >= due then
+		replyAt = nil
+		requestAnnounce()
+	elseif not replyAt or due < replyAt then
+		replyAt = due
+	end
+end
+
+local function isSelf(sender)
+	if type(sender) ~= "string" or sender == "" then return false end
+	if type(UnitName) ~= "function" then return false end
+	local mine = UnitName("player")
+	if type(mine) ~= "string" or mine == "" then return false end
+	local short = string.match(sender, "^([^%-]+)") or sender
+	return short == mine
+end
+
+function VS.Ingest(msg, sender)
+	if isSelf(sender) then return false end
+	local list = parseAnnounce(msg)
+	if not list then return false end
+	local changed = false
+	local i
+	for i = 1, #list do
+		local key = idToKey[list[i][1]]
+		if key and consider(key, list[i][2]) then
+			changed = true
+		end
+	end
+	if changed then notifyUI() end
+	scheduleReply()
+	return true
+end
+
+local function isSyncChannel(channelString, channelName)
+	if channelName == CHANNEL_NAME or channelString == CHANNEL_NAME then
+		return true
+	end
+	if type(channelString) ~= "string" then return false end
+	local suffix = " " .. CHANNEL_NAME
+	if string.sub(channelString, -#suffix) == suffix then return true end
+	suffix = "." .. CHANNEL_NAME
+	return string.sub(channelString, -#suffix) == suffix
+end
+
+local function suppressChannelMessage(msg, channelString, channelName)
+	if isSyncChannel(channelString, channelName) then return true end
+	return normalizePayload(msg) ~= nil
+end
+
+local function readFilterArgs(...)
+	local a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11 = ...
+	if type(a2) == "string" and string.sub(a2, 1, 8) == "CHAT_MSG" then
+		return a3, a4, a6, a11
+	end
+	return a1, a2, a4, a9
+end
+
+local function installFilter()
+	if filterInstalled or type(ChatFrame_AddMessageEventFilter) ~= "function" then
+		return
+	end
+	filterInstalled = true
+	ChatFrame_AddMessageEventFilter("CHAT_MSG_CHANNEL", function(...)
+		local msg, sender, channelString, channelName = readFilterArgs(...)
+		if running then
+			VS.Ingest(msg, sender)
+		end
+		if suppressChannelMessage(msg, channelString, channelName) then
+			return true
+		end
+	end)
+end
+
+local function readChannelId()
+	if type(GetChannelName) ~= "function" then return nil end
+	local a, b = GetChannelName(CHANNEL_NAME)
+	if type(a) == "number" and a > 0 then return a end
+	if type(b) == "number" and b > 0 then return b end
+	return nil
+end
+
+local function hideChannel()
+	local windows = NUM_CHAT_WINDOWS or 7
+	local i
+	for i = 1, windows do
+		if type(RemoveChatWindowChannel) == "function" then
+			pcall(RemoveChatWindowChannel, i, CHANNEL_NAME)
+		end
+		local chat = _G["ChatFrame" .. i]
+		if chat and type(ChatFrame_RemoveChannel) == "function" then
+			pcall(ChatFrame_RemoveChannel, chat, CHANNEL_NAME)
+		end
+	end
+end
+
+local function joinChannel()
+	if type(JoinTemporaryChannel) == "function" then
+		pcall(JoinTemporaryChannel, CHANNEL_NAME)
+	end
+	if not readChannelId() and type(JoinChannelByName) == "function" then
+		pcall(JoinChannelByName, CHANNEL_NAME)
+	end
+	local id = readChannelId()
+	if not id then
+		channelId = nil
+		return
+	end
+	local fresh = channelId ~= id
+	channelId = id
+	if fresh then hideChannel() end
+end
+
+local function sendNow(text)
+	if not channelId or type(SendChatMessage) ~= "function" then return false end
+	return pcall(SendChatMessage, text, "CHANNEL", nil, channelId)
+end
+
+local function pumpSend()
+	if not pendingAnnounce or not channelId then return end
+	local now = (type(GetTime) == "function" and GetTime()) or 0
+	if now - lastSendAt < SEND_GAP then return end
+	local text = VS.BuildAnnounce()
+	if not text then
+		pendingAnnounce = false
+		return
+	end
+	if sendNow(text) then
+		pendingAnnounce = false
+		lastSendAt = now
+		lastAnnounceAt = now
+		replyAt = nil
+	end
+end
+
+local function onNotice(...)
+	local notice, _, _, channelString, _, _, _, _, channelName = ...
+	if notice ~= "YOU_JOINED" and notice ~= "YOU_CHANGED" and notice ~= "YOU_LEFT" then
+		return
+	end
+	if not isSyncChannel(channelString, channelName) then return end
+	if notice == "YOU_LEFT" then channelId = nil end
+	joinChannel()
+end
+
+local function onEvent(self, event, ...)
+	if event == "PLAYER_LOGOUT" then
+		VS.Stop()
+		return
+	end
+	if event == "CHAT_MSG_CHANNEL" then
+		if not running then return end
+		local msg, sender = ...
+		VS.Ingest(msg, sender)
+		return
+	end
+	if not running then return end
+	if event == "CHAT_MSG_CHANNEL_NOTICE" then
+		onNotice(...)
+		return
+	end
+	if event == "PLAYER_ENTERING_WORLD" then
+		if not channelId then joinChannel() end
+	end
+end
+
+local function onUpdate(self, elapsed)
+	if not running then return end
+	elapsed = elapsed or 0
+	if not channelId then
+		joinElapsed = joinElapsed + elapsed
+		if joinElapsed >= JOIN_RETRY then
+			joinElapsed = 0
+			joinChannel()
+		end
+	else
+		checkElapsed = checkElapsed + elapsed
+		if checkElapsed >= CHECK_EVERY then
+			checkElapsed = 0
+			if not readChannelId() then
+				channelId = nil
+				joinChannel()
+			end
+		end
+	end
+	if replyAt and type(GetTime) == "function" and GetTime() >= replyAt then
+		replyAt = nil
+		requestAnnounce()
+	end
+	pumpSend()
+end
+
+function VS.Start()
+	if running then return end
+	if type(CreateFrame) ~= "function" then return end
+	running = true
+	requestAnnounce()
+	installFilter()
+	if not frame then frame = CreateFrame("Frame") end
+	frame:SetScript("OnEvent", onEvent)
+	frame:SetScript("OnUpdate", onUpdate)
+	frame:RegisterEvent("CHAT_MSG_CHANNEL")
+	frame:RegisterEvent("CHAT_MSG_CHANNEL_NOTICE")
+	frame:RegisterEvent("PLAYER_ENTERING_WORLD")
+	frame:RegisterEvent("PLAYER_LOGOUT")
+	joinChannel()
+end
+
+function VS.Stop()
+	if not running and not channelId then return end
+	running = false
+	pendingAnnounce = false
+	replyAt = nil
+	if channelId and type(LeaveChannelByName) == "function" then
+		pcall(LeaveChannelByName, CHANNEL_NAME)
+	end
+	channelId = nil
+end

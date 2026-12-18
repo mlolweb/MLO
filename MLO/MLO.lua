@@ -1,7 +1,16 @@
 -- MLO - MLO.lua: hub bootstrap and public window API
 -- Created by Sorcher @ Icecrown
+-- Single source of truth for hub + feature versions (bump via tools\01_MLO_feature_version_update.ps1).
+local FeatureVersions = { hub="1.0", chatfilter="1.1", extrasettings="1.0", icdtracker="1.0", fasterkeypress="1.0", interruptbar="1.0", nameplates="1.1" }
 local ADDON, ns = ...
 local MLO, U, Events = ns.MLO, ns.Util, ns.Events
+
+MLO.FeatureVersions = FeatureVersions
+MLO.version = FeatureVersions.hub or MLO.version or "0.0"
+-- Pages.lua loads before this file, so refresh the captured About version string.
+if ns.Pages and ns.Pages.General then
+	ns.Pages.General.version = MLO.version
+end
 
 BINDING_HEADER_MLO = "MLO"
 BINDING_NAME_MLO_TOGGLE = "Toggle MLO window"
@@ -106,6 +115,9 @@ local function Login()
 		DEFAULT_CHAT_FRAME:AddMessage(c .. "MLO|r |cff909090v" .. MLO.version .. "|r |cff808080- by Sorcher@Icecrown|r - type " .. c .. "/mlo|r")
 	end
 	QueueWindowRestore()
+	if ns.VersionSync and ns.VersionSync.Start then
+		ns.VersionSync.Start()
+	end
 end
 
 Events.Register(boot, "ADDON_LOADED", function(self, event, name)

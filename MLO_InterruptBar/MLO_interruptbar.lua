@@ -85,7 +85,7 @@ end
 local def = {
 	id = "interruptbar",
 	name = "Interrupt Bar",
-	version = "1.0",
+	version = MLO.FeatureVersions and MLO.FeatureVersions.interruptbar or "",
 	category = "Combat",
 	desc = "Show enemy interrupt and cooldown icons when a hostile player uses a tracked spell.",
 	icon = "Interface\\Icons\\Ability_Kick",

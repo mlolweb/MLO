@@ -1,4 +1,4 @@
--- MLO - ui/Pages.lua: built-in Settings and Profiles pages
+-- MLO - ui/Pages.lua: built-in About and Profiles pages
 -- Created by Sorcher @ Icecrown
 local ADDON, ns = ...
 local MLO, U, T = ns.MLO, ns.Util, ns.Theme
@@ -14,38 +14,106 @@ local function adapter(t)
 	return t
 end
 
+local DISCORD_URL = "https://discord.com/users/1527435740315652380"
+local CURSEFORGE_URL = "https://www.curseforge.com/wow/addons/mlo"
+
+local function FeatureListLabel()
+	local hex = ns.accentHex or "3f9eff"
+	local lines = {}
+	local fv = MLO.FeatureVersions or {}
+	if ns.Features and ns.Features.Iterate then
+		for _, f in ns.Features.Iterate() do
+			local ver = fv[f.id]
+			local row = "|cff" .. hex .. "•|r  |cffffffff" .. tostring(f.name) .. "|r"
+			if ver and tostring(ver) ~= "" then
+				row = row .. "   |cff909098v" .. tostring(ver) .. "|r"
+			end
+			lines[#lines + 1] = row
+		end
+	end
+	if #lines == 0 then
+		return "|cff909098No features registered.|r"
+	end
+	return table.concat(lines, "\n\n")
+end
+
+local AboutTab = {
+	{ type = "header", label = "Current features developed" },
+	{ type = "description", label = FeatureListLabel, fontSize = 13, topPadding = 4 },
+	{
+		type = "linktext",
+		fontSize = 13,
+		topPadding = 22,
+		prefix = "Feature request or bug report? Send a message on ",
+		link = "Discord",
+		suffix = ".",
+		onClick = function()
+			if ns.Widgets and ns.Widgets.ShowUrlPopup then
+				ns.Widgets.ShowUrlPopup(
+					"Discord",
+					"Send a feature request or bug report to Sorcher on Discord.",
+					DISCORD_URL
+				)
+			end
+		end,
+	},
+	{
+		type = "linktext",
+		fontSize = 13,
+		topPadding = 12,
+		prefix = "Visit ",
+		link = "project page",
+		suffix = " at curseforge.com for more information.",
+		onClick = function()
+			if ns.Widgets and ns.Widgets.ShowUrlPopup then
+				ns.Widgets.ShowUrlPopup(
+					"Project page",
+					"Visit the MLO project page on CurseForge for more information.",
+					CURSEFORGE_URL
+				)
+			end
+		end,
+	},
+}
+
+local AppearanceTab = {
+	{ type = "color", label = "Accent colour", desc = "Highlight colour used across the MLO window.",
+		get = function() return G().accent end,
+		set = function(_, v)
+			G().accent = v
+			local r, g, b = U.ColorGet(v)
+			T.SetAccent(r, g, b)
+		end },
+	{ type = "range", label = "Window scale", min = 0.7, max = 1.5, step = 0.05, isPercent = true, live = false,
+		desc = "Size of the MLO window. Applied when you release the slider.",
+		get = function() return G().scale end,
+		set = function(_, v) G().scale = v; if ns.Window then ns.Window.ApplyScale() end end },
+	{ type = "execute", label = "Reset window position", desc = "Moves the window back to the centre of the screen.",
+		func = function() if ns.Window then ns.Window.ResetPosition() end end },
+	{ type = "header", label = "Minimap" },
+	{ type = "toggle", label = "Show minimap button", desc = "Left-click: toggle the window. Right-click: About page. Drag: move it around the minimap.",
+		get = function() return not G().minimap.hide end,
+		set = function(_, v) G().minimap.hide = not v; ns.Minimap.Update() end },
+	{ type = "header", label = "Chat" },
+	{ type = "toggle", label = "Show load message", desc = "Show the MLO load line in chat when you log in.",
+		get = function() return G().loginMessage end,
+		set = function(_, v) G().loginMessage = v and true or false end },
+	{ type = "header", label = "Info" },
+	{ type = "description", label = function()
+		return "Toggle the window: Key Bindings > MLO, or type /mlo.\nDouble-click the window border to collapse the page.\nCreated by Sorcher @ Icecrown"
+	end },
+}
+
 Pages.General = adapter({
 	id = "__general",
-	name = "Settings",
-	desc = "Look and feel of the MLO window. These settings are saved in your active profile.",
+	name = "About",
+	pageTitle = "MLO - 3.3.5a toolkit",
+	desc = "The best of several addons, rebuilt from scratch in one modern window — lighter, with the missing pieces added.",
 	version = MLO.version,
-	settings = {
-		{ type = "header", label = "Appearance" },
-		{ type = "color", label = "Accent colour", desc = "Highlight colour used across the MLO window.",
-			get = function() return G().accent end,
-			set = function(_, v)
-				G().accent = v
-				local r, g, b = U.ColorGet(v)
-				T.SetAccent(r, g, b)
-			end },
-		{ type = "range", label = "Window scale", min = 0.7, max = 1.5, step = 0.05, isPercent = true, live = false,
-			desc = "Size of the MLO window. Applied when you release the slider.",
-			get = function() return G().scale end,
-			set = function(_, v) G().scale = v; if ns.Window then ns.Window.ApplyScale() end end },
-		{ type = "execute", label = "Reset window position", desc = "Moves the window back to the centre of the screen.",
-			func = function() if ns.Window then ns.Window.ResetPosition() end end },
-		{ type = "header", label = "Minimap" },
-		{ type = "toggle", label = "Show minimap button", desc = "Left-click: toggle the window. Right-click: Settings page. Drag: move it around the minimap.",
-			get = function() return not G().minimap.hide end,
-			set = function(_, v) G().minimap.hide = not v; ns.Minimap.Update() end },
-		{ type = "header", label = "Chat" },
-		{ type = "toggle", label = "Show load message", desc = "Show the MLO load line in chat when you log in.",
-			get = function() return G().loginMessage end,
-			set = function(_, v) G().loginMessage = v and true or false end },
-		{ type = "header", label = "Info" },
-		{ type = "description", label = function()
-			return "Toggle the window: Key Bindings > MLO, or type /mlo.\nDouble-click the window border to collapse the page.\nCreated by Sorcher @ Icecrown"
-		end },
+	settings = {},
+	settingsTabs = {
+		{ id = "about", label = "#", settings = AboutTab },
+		{ id = "appearance", label = "Appearance", settings = AppearanceTab },
 	},
 })
 

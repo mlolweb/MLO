@@ -73,6 +73,8 @@ local scanElapsed = 0
 local inspectBlocked = false
 local cleuOn = false
 local running = false
+-- Stays false through the loading screen. The first real frame sets it.
+local worldIn = false
 local SCAN_EVERY = 0.25
 local SetCleu
 
@@ -386,22 +388,19 @@ local function Near(a, b)
 	return d < 0.02
 end
 
--- Snapshot of what the overlay last drew. Health value is included so a hit
--- point change is seen on this frame; the Blizzard bar already shows that
--- fill, so it does not rebuild the icon.
+-- Snapshot of what the overlay last drew. The Blizzard bar already fills with
+-- health, so this does not read the bar value. Reading it every frame keeps
+-- the bar dirty and can stall the loading screen.
 local function ReadSig(info, plate)
 	local name = ReadName(info) or ""
 	local level = LevelText(info) or ""
 	local class = ClassEntry(info) or ""
 	local size = IconSize()
-	local r, g, b, hv = 0, 0, 0, 0
+	local r, g, b = 0, 0, 0
 	local bar = info.health
-	if bar then
-		if bar.GetStatusBarColor then
-			r, g, b = bar:GetStatusBarColor()
-			r, g, b = r or 0, g or 0, b or 0
-		end
-		if bar.GetValue then hv = bar:GetValue() or 0 end
+	if bar and bar.GetStatusBarColor then
+		r, g, b = bar:GetStatusBarColor()
+		r, g, b = r or 0, g or 0, b or 0
 	end
 	local spec, tree = "", ""
 	if db and db.talents then
@@ -414,12 +413,12 @@ local function ReadSig(info, plate)
 	local enemies = (db and db.iconEnemies ~= false) and 1 or 0
 	local talentsOn = (db and db.talents) and 1 or 0
 	local scale = (plate.GetScale and plate:GetScale()) or 1
-	return name, level, class, size, r, g, b, hv, spec, tree, mode, icons, enemies, talentsOn, scale
+	return name, level, class, size, r, g, b, spec, tree, mode, icons, enemies, talentsOn, scale
 end
 
-local function WriteSig(info, name, level, class, size, r, g, b, hv, spec, tree, mode, icons, enemies, talentsOn, scale)
+local function WriteSig(info, name, level, class, size, r, g, b, spec, tree, mode, icons, enemies, talentsOn, scale)
 	info.kName, info.kLevel, info.kClass, info.kSize = name, level, class, size
-	info.kR, info.kG, info.kB, info.kHp = r, g, b, hv
+	info.kR, info.kG, info.kB = r, g, b
 	info.kSpec, info.kTree, info.kMode = spec, tree, mode
 	info.kIcons, info.kEnemies, info.kTalents, info.kScale = icons, enemies, talentsOn, scale
 end
@@ -428,18 +427,15 @@ local function Stamp(info, plate)
 	WriteSig(info, ReadSig(info, plate))
 end
 
--- nil: unchanged. "health": only the bar value moved. "draw": icon or text changed.
+-- nil: unchanged. "draw": icon, level, class, color, or talent text changed.
 local function OverlayChanged(info, plate)
-	local name, level, class, size, r, g, b, hv, spec, tree, mode, icons, enemies, talentsOn, scale = ReadSig(info, plate)
-	local same = info.kName == name and info.kLevel == level and info.kClass == class and info.kSize == size
+	local name, level, class, size, r, g, b, spec, tree, mode, icons, enemies, talentsOn, scale = ReadSig(info, plate)
+	if info.kName == name and info.kLevel == level and info.kClass == class and info.kSize == size
 		and Near(info.kR, r) and Near(info.kG, g) and Near(info.kB, b)
 		and info.kSpec == spec and info.kTree == tree and info.kMode == mode
 		and info.kIcons == icons and info.kEnemies == enemies and info.kTalents == talentsOn
-		and info.kScale == scale
-	if same and info.kHp == hv then return nil end
-	if same then
-		info.kHp = hv
-		return "health"
+		and info.kScale == scale then
+		return nil
 	end
 	return "draw"
 end
@@ -825,6 +821,8 @@ end
 
 local function PumpTalents()
 	if not running or not db or not db.styleEnabled or not db.talents then return end
+	-- NotifyInspect during the loading screen locks the client.
+	if not worldIn then return end
 	if InspectShown() then
 		inspectBlocked = true
 		return
@@ -1007,7 +1005,9 @@ function S.Refresh()
 		return
 	end
 	running = true
-	if SetCleu then SetCleu(true) end
+	-- Combat log registration waits for a real frame. Doing it here runs
+	-- while the loading screen is still up.
+	if worldIn and SetCleu then SetCleu(true) end
 	EachPlate(function(plate, st)
 		if st.style then ForgetDraw(st.style) end
 		if plate:IsShown() then UpdatePlate(plate, st) end
@@ -1020,6 +1020,7 @@ end
 
 function S.Tick(elapsed, map)
 	plates = map or plates
+	if (elapsed or 0) > 0 then worldIn = true end
 	if dirty or talentDirty then
 		saveElapsed = saveElapsed + (elapsed or 0)
 		if saveElapsed >= 5 then
@@ -1032,16 +1033,15 @@ function S.Tick(elapsed, map)
 		return
 	end
 	running = true
-	if SetCleu then SetCleu(true) end
+	if worldIn and SetCleu then SetCleu(true) end
 	EachPlate(function(plate, st)
 		if plate:IsShown() then
 			if not st.style then
 				UpdatePlate(plate, st)
 			elseif st.style then
-				local kind = OverlayChanged(st.style, plate)
-				-- "health" is the Blizzard bar filling on its own. Rebuild only
-				-- when the icon, level, class, color, or talent text changed.
-				if kind == "draw" then UpdatePlate(plate, st) end
+				-- Health fill is the Blizzard bar, so a health change does not
+				-- rebuild the icon. Color, name, level, class, and talents do.
+				if OverlayChanged(st.style, plate) then UpdatePlate(plate, st) end
 			end
 			if st.style then st.style.parked = nil end
 		elseif st.style and not st.style.parked then
@@ -1067,9 +1067,9 @@ function S.Tick(elapsed, map)
 	scanElapsed = scanElapsed + (elapsed or 0)
 	local timed = scanElapsed >= SCAN_EVERY
 	if timed then scanElapsed = 0 end
-	-- elapsed == 0 is an explicit refresh (tests, and a rare empty frame).
-	-- Real frames carry a positive elapsed and wait for SCAN_EVERY.
-	local immediate = (elapsed or 0) == 0
+	-- elapsed == 0 is an explicit refresh from tests. The live scanner never
+	-- forwards a zero elapsed: the loading screen pumps those until login ends.
+	local immediate = worldIn and (elapsed or 0) == 0
 	if (timed or immediate) and db.classIcon then ScanUnits() end
 	if timed and db.talents then
 		IndexAll()
@@ -1229,12 +1229,15 @@ if ev.RegisterEvent then
 	ev:RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED")
 	ev:RegisterEvent("CHARACTER_POINTS_CHANGED")
 	ev:RegisterEvent("PLAYER_LOGOUT")
-	ev:SetScript("OnEvent", function(_, event, ...)
+	local handling = false
+	local function OnStyleEvent(event, ...)
 		if event == "PLAYER_LOGOUT" then
 			SaveCache()
 			return
 		end
-		if not running or not db or not db.styleEnabled then return end
+		-- Roster and target events fire in a burst while the loading screen
+		-- is up. Inspect and unit walks wait until a real frame has been seen.
+		if not worldIn or not running or not db or not db.styleEnabled then return end
 		if event == "INSPECT_TALENT_READY" then
 			DropIfMoved()
 			ReadTalents()
@@ -1259,5 +1262,12 @@ if ev.RegisterEvent then
 			ScanUnits()
 		end
 		if db.talents then PumpTalents() end
+	end
+	ev:SetScript("OnEvent", function(_, event, ...)
+		if handling then return end
+		handling = true
+		local ok, err = pcall(OnStyleEvent, event, ...)
+		handling = false
+		if not ok then error(err, 0) end
 	end)
 end
