@@ -118,7 +118,12 @@ Blizzard plates drift and scale badly between a close camera and a far one. This
 
 
 
-![Nameplates](media/nameplates.png)
+<p>
+  <a href="https://github.com/user-attachments/assets/0cfa8bb8-62dc-4978-8b08-4251e6622e9e"><img src="https://github.com/user-attachments/assets/2265b33c-4ca6-4c4a-bfd8-2fb1e7332311" width="260" alt="Nameplates 1"></a>
+  <a href="https://github.com/user-attachments/assets/5fd2a4db-8525-47d3-b1ca-43532def5aec"><img src="https://github.com/user-attachments/assets/0159d5c3-dc88-4aab-bf47-966b915a462e" width="260" alt="Nameplates 2"></a>
+  <a href="https://github.com/user-attachments/assets/e8f94334-b379-4ba0-9172-f6e68776a1ef"><img src="https://github.com/user-attachments/assets/dafd3b86-764a-4f8a-b420-3cecb131ae4c" width="260" alt="Nameplates 3"></a>
+  <a href="https://github.com/user-attachments/assets/492ca7c1-75cf-4bf7-8509-7dfcbd1831e5"><img src="https://github.com/user-attachments/assets/5ee4c321-69c3-4ef7-8215-331c5f60c61e" width="260" alt="Nameplates 4"></a>
+</p>
 
 ***
 
@@ -153,7 +158,11 @@ Inspired by InterruptBar, then rewritten to avoid its bugs and to do less work. 
 
 
 
-![Interrupt Bar](media/interrupt-bar.png)
+<p>
+  <a href="https://github.com/user-attachments/assets/7c5fa72e-5ff9-48e1-bab3-3ef1721c56f1"><img src="https://github.com/user-attachments/assets/f55467fc-10c8-4303-829c-4780723177f2" width="260" alt="Interrupt Bar 1"></a>
+  <a href="https://github.com/user-attachments/assets/89f10369-6458-49b6-829e-2759a0af7fab"><img src="https://github.com/user-attachments/assets/b6b2e2ce-5a02-4d21-9bf3-fc44907985a5" width="260" alt="Interrupt Bar 2"></a>
+  <a href="https://github.com/user-attachments/assets/2f3e208b-7b78-42c5-8821-5cf85eb029b8"><img src="https://github.com/user-attachments/assets/a93746e2-ff07-4ef1-b1ce-7e1bf7b79bd9" width="260" alt="Interrupt Bar 3"></a>
+</p>
 
 ***
 
