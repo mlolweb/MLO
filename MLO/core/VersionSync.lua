@@ -36,6 +36,7 @@ end
 local frame
 local running = false
 local filterInstalled = false
+local listHookInstalled = false
 local channelId = nil
 local joinElapsed = 0
 local checkElapsed = 0
@@ -309,6 +310,29 @@ local function readChannelId()
 	return nil
 end
 
+-- The options list is built from every joined channel. Drop MLOv1 so the row is not shown.
+local function hideChannelListRow()
+	local list = CHAT_CONFIG_CHANNEL_LIST
+	if type(list) ~= "table" then return end
+	local kept = {}
+	local i
+	for i = 1, #list do
+		local row = list[i]
+		local name = row and row.channelName
+		if type(name) ~= "string" or string.lower(name) ~= "mlov1" then
+			kept[#kept + 1] = row
+		end
+	end
+	CHAT_CONFIG_CHANNEL_LIST = kept
+end
+
+local function installChannelListHook()
+	if listHookInstalled or type(hooksecurefunc) ~= "function" then return end
+	if type(CreateChatChannelList) ~= "function" then return end
+	listHookInstalled = true
+	hooksecurefunc("CreateChatChannelList", hideChannelListRow)
+end
+
 local function hideChannel()
 	local windows = NUM_CHAT_WINDOWS or 7
 	local i
@@ -493,6 +517,7 @@ function VS.Start()
 	running = true
 	requestAnnounce()
 	installFilter()
+	installChannelListHook()
 	if not frame then frame = CreateFrame("Frame") end
 	frame:SetScript("OnEvent", onEvent)
 	frame:SetScript("OnUpdate", onUpdate)
