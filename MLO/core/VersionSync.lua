@@ -433,6 +433,9 @@ end
 
 local function pumpSend()
 	if not pendingAnnounce or not channelId then return end
+	if ns.ChatGuard and ns.ChatGuard.HoldAddonChat and ns.ChatGuard.HoldAddonChat() then
+		return
+	end
 	local now = (type(GetTime) == "function" and GetTime()) or 0
 	if now - lastSendAt < SEND_GAP then return end
 	local text = VS.BuildAnnounce()

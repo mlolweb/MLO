@@ -115,6 +115,9 @@ local function Login()
 		DEFAULT_CHAT_FRAME:AddMessage(c .. "MLO|r |cff909090v" .. MLO.version .. "|r |cff808080- by Sorcher@Icecrown|r - type " .. c .. "/mlo|r")
 	end
 	QueueWindowRestore()
+	if ns.ChatGuard and ns.ChatGuard.Start then
+		ns.ChatGuard.Start()
+	end
 	if ns.VersionSync and ns.VersionSync.Start then
 		ns.VersionSync.Start()
 	end
