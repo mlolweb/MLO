@@ -1,4 +1,4 @@
--- MLO - core/VersionSync.lua: hidden MLOv1 feature-version announce
+-- MLO - core/VersionSync.lua
 -- Created by Sorcher @ Icecrown
 -- Wire IDs are append-only. Never renumber or insert. New features get the next free ID.
 local ADDON, ns = ...
