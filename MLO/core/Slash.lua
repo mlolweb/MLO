@@ -7,6 +7,16 @@ local Slash = {}
 ns.Slash = Slash
 
 local ipairs = ipairs
+local extraCmds = {}
+
+-- Extra commands are not listed in /mlo help. Built-in commands still win.
+function Slash.Register(cmd, fn)
+	if type(cmd) ~= "string" or type(fn) ~= "function" then return false end
+	cmd = cmd:lower()
+	if cmd == "" then return false end
+	extraCmds[cmd] = fn
+	return true
+end
 
 function Slash.Parse(msg)
 	msg = U.Trim(msg)
@@ -91,6 +101,11 @@ function Slash.Handle(msg)
 			end
 		end
 	else
+		local extra = extraCmds[cmd]
+		if extra then
+			U.SafeCall(extra, rest)
+			return
+		end
 		local P = Plugins.Find(cmd)
 		local feat = ns.Features and ns.Features.Get(cmd)
 		if P then

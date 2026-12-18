@@ -185,7 +185,12 @@ function R.Init(parentPane)
 		end
 	end
 	header.switch:SetScript("OnEnter", function(self)
-		T.Tooltip(self, "Enabled", "Turn this feature on or off. Requires a UI reload to load or unload the addon.")
+		local live = current and current.isPlugin and not (ns.Features and ns.Features.Get and ns.Features.Get(current.id))
+		if live then
+			T.Tooltip(self, "Enabled", "Turns this on or off now.")
+		else
+			T.Tooltip(self, "Enabled", "Turn this feature on or off. Requires a UI reload to load or unload the addon.")
+		end
 	end)
 	header.switch:SetScript("OnLeave", T.HideTooltip)
 	header.alert = CreateFrame("Frame", nil, child)

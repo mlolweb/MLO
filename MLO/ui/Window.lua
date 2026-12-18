@@ -63,15 +63,20 @@ local function CreateRow(parent)
 	r.switch.knob:SetWidth(10); r.switch.knob:SetHeight(10)
 	r.switch:SetPoint("RIGHT", -6, 0)
 	r.switch.onToggle = function(self, v)
-		if ns.Features and ns.Features.SetEnabled then
+		local feat = ns.Features and ns.Features.Get and ns.Features.Get(r.id)
+		if feat and ns.Features.SetEnabled then
 			ns.Features.SetEnabled(r.id, v)
 		else
-			local P = ns.Plugins.Find(r.id)
+			local P = ns.Plugins and ns.Plugins.Find(r.id)
 			if P then if v then P:Enable() else P:Disable() end end
 		end
 	end
 	r.switch:SetScript("OnEnter", function(self)
-		T.Tooltip(self, "Enable / disable", "Requires a UI reload to load or unload the feature addon.")
+		if r.liveToggle then
+			T.Tooltip(self, "Enable / disable", "Turns this on or off now.")
+		else
+			T.Tooltip(self, "Enable / disable", "Requires a UI reload to load or unload the feature addon.")
+		end
 	end)
 	r.switch:SetScript("OnLeave", T.HideTooltip)
 	r:SetScript("OnEnter", function(self)
@@ -103,7 +108,10 @@ local function StyleRow(r)
 			local P = ns.Plugins.Find(r.id)
 			on = P and P:IsEnabled()
 		end
-		local present = not ns.Features or not ns.Features.IsPresent or ns.Features.IsPresent(r.id)
+		local present = true
+		if ns.Features and ns.Features.Get and ns.Features.Get(r.id) and ns.Features.IsPresent then
+			present = ns.Features.IsPresent(r.id) and true or false
+		end
 		r.switch:SetChecked(on and true or false)
 		if not present then
 			r.text:SetTextColor(unpack(C.dim))
@@ -160,11 +168,12 @@ function Win.RefreshSidebar()
 		l:Show()
 		y = y + 22
 	end
-	local function row(id, name, icon, isPlugin, tip)
+	local function row(id, name, icon, isPlugin, tip, liveToggle)
 		ri = ri + 1
 		local r = rows[ri]
 		if not r then r = CreateRow(child); rows[ri] = r end
 		r.id, r.isPlugin, r.tip = id, isPlugin, tip
+		r.liveToggle = liveToggle and true or false
 		r:SetWidth(width)
 		r:ClearAllPoints()
 		r:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
@@ -181,10 +190,10 @@ function Win.RefreshSidebar()
 	row("__profiles", "Profiles", "Interface\\Icons\\INV_Misc_Book_09", false)
 	-- features from catalog (always listed); loaded plugins supply live adapters
 	local cats, byCat = {}, {}
-	local function addFeature(id, name, icon, tip, category)
+	local function addFeature(id, name, icon, tip, category, liveToggle)
 		local c = category or "Plugins"
 		if not byCat[c] then byCat[c] = {}; cats[#cats + 1] = c end
-		tinsert(byCat[c], { id = id, name = name, icon = icon, tip = tip })
+		tinsert(byCat[c], { id = id, name = name, icon = icon, tip = tip, liveToggle = liveToggle and true or false })
 	end
 	if ns.Features and ns.Features.Iterate then
 		for _, f in ns.Features.Iterate() do
@@ -195,6 +204,16 @@ function Win.RefreshSidebar()
 				tip = (tip ~= "" and (tip .. "\n\n") or "") .. "Not loaded this session (enable and reload)."
 			end
 			addFeature(f.id, f.name, f.icon, tip, f.category)
+		end
+		if ns.Plugins and ns.Plugins.order then
+			for _, P in ipairs(ns.Plugins.order) do
+				if not ns.Features.Get(P.id) and type(P.ShowInMenu) == "function" then
+					local okShow, show = pcall(P.ShowInMenu, P)
+					if okShow and show then
+						addFeature(P.id, P.name, P.icon, P.desc, P.category, true)
+					end
+				end
+			end
 		end
 	else
 		for _, P in ipairs(ns.Plugins.order) do
@@ -212,7 +231,7 @@ function Win.RefreshSidebar()
 		cat(c)
 		local list = byCat[c]
 		sort(list, function(a, b) return a.name:lower() < b.name:lower() end)
-		for _, e in ipairs(list) do row(e.id, e.name, e.icon, true, e.tip) end
+		for _, e in ipairs(list) do row(e.id, e.name, e.icon, true, e.tip, e.liveToggle) end
 	end
 	for i = ri + 1, #rows do rows[i]:Hide() end
 	for i = ci + 1, #catLabels do catLabels[i]:Hide() end
