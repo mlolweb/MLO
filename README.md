@@ -4,7 +4,7 @@
 
 Developed December 2026.
 
-**Built for daily use.** Fast to open, easy to tune. The best of several addons, rebuilt from scratch in one modern window — lighter, with the missing pieces added. Custom UI template: no AceGUI, StdUi or other third-party kits.
+**Built for usability, modern controls & performance.** Fast to open, easy to tune. The best of several addons, rebuilt from scratch in one modern window — lighter, with the missing pieces added. Custom UI template: no AceGUI, StdUi or other third-party kits.
 
 Open it with `/mlo`.
 
