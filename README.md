@@ -49,8 +49,10 @@ Shows proc internal cooldowns on gear and action buttons, plus optional floating
 
 
 <p>
+  <img src="https://github.com/user-attachments/assets/ffb426a3-1853-463b-8f42-34b089e77b4d" width="1042" alt="ICD Tracker">
+</p>
+<p>
   <a href="https://github.com/user-attachments/assets/52f8a767-d25b-4927-bc56-b8c0c72632b0" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/45b48724-3126-4cb2-a69f-76e94f917c70" width="260" alt="ICD Tracker 1"></a>
-  <a href="https://github.com/user-attachments/assets/ffb426a3-1853-463b-8f42-34b089e77b4d" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/3b3f94ab-c9cc-48d6-bc3e-1ce321b70686" width="260" alt="ICD Tracker 2"></a>
   <a href="https://github.com/user-attachments/assets/ce9b81c0-153b-4558-aaec-37a20881c5ec" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/5aabe275-405d-41d6-8381-b8aa22fd3a7a" width="260" alt="ICD Tracker 3"></a>
   <a href="https://github.com/user-attachments/assets/9b15cf2f-4ffb-484f-ad2e-12e502d1199f" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/848184ef-d173-4ea1-89ec-df5767a23a36" width="260" alt="ICD Tracker 4"></a>
   <a href="https://github.com/user-attachments/assets/95e03b27-c169-4805-9f84-41ecd3161c35" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/1d53a048-4973-4911-ba10-53b941ca5280" width="260" alt="ICD Tracker 5"></a>
@@ -73,8 +75,10 @@ Hides gold, boost and recruiting spam, duplicate lines, chosen languages and pla
 
 
 <p>
+  <img src="https://github.com/user-attachments/assets/16ce2b47-1cf4-4d1b-8dd7-ba760cbc552e" width="1042" alt="Chat Filter">
+</p>
+<p>
   <a href="https://github.com/user-attachments/assets/eef48eff-0694-4fb8-b516-abe215851bb2" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/37f3b505-94e5-481b-ada0-21873fc2eb42" width="260" alt="Chat Filter 1"></a>
-  <a href="https://github.com/user-attachments/assets/16ce2b47-1cf4-4d1b-8dd7-ba760cbc552e" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/eaee9c9b-372d-48c1-8658-f7201a126842" width="260" alt="Chat Filter 2"></a>
   <a href="https://github.com/user-attachments/assets/8b2b452c-5c03-4cb4-8ff5-3c80c7597e3d" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/11638084-ef6f-4268-929a-80ff1058a98d" width="260" alt="Chat Filter 3"></a>
   <a href="https://github.com/user-attachments/assets/992c7d27-895f-49b6-bea3-ac26022971e2" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/6fc0f76f-c925-425b-a503-7989fd7d2e10" width="260" alt="Chat Filter 4"></a>
   <a href="https://github.com/user-attachments/assets/3acd4be4-5a94-41b7-8d40-01356499f429" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/cf06a023-ab51-40a9-9582-0977207ceadd" width="260" alt="Chat Filter 5"></a>
@@ -99,9 +103,11 @@ Inspired by Leatrix Plus for 3.3.5, then rebuilt inside MLO. The feature is smal
 
 
 <p>
+  <img src="https://github.com/user-attachments/assets/41fa8bd4-46b7-47f9-9334-a8665ae5a1de" width="1042" alt="Extra Settings">
+</p>
+<p>
   <a href="https://github.com/user-attachments/assets/43101ba1-4b75-4aec-8920-a94f75002029" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/0e066a9e-22c2-4181-b77b-305021386754" width="260" alt="Extra Settings 1"></a>
   <a href="https://github.com/user-attachments/assets/647f5739-a78c-43ad-92e3-925f3102722c" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/0c3cab71-c73c-44d9-9eb1-72ffc204e08e" width="260" alt="Extra Settings 2"></a>
-  <a href="https://github.com/user-attachments/assets/41fa8bd4-46b7-47f9-9334-a8665ae5a1de" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/0546848c-86d6-4559-9edb-6ac9ff9d25bb" width="260" alt="Extra Settings 3"></a>
   <a href="https://github.com/user-attachments/assets/300e1bd9-8711-49f7-ba32-fd6efcc64878" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/c485fef6-6565-4285-9ea6-70fa71db7ae2" width="260" alt="Extra Settings 4"></a>
 </p>
 
@@ -121,9 +127,11 @@ Blizzard plates drift and scale badly between a close camera and a far one. This
 
 
 <p>
+  <img src="https://github.com/user-attachments/assets/e8f94334-b379-4ba0-9172-f6e68776a1ef" width="1042" alt="Nameplates">
+</p>
+<p>
   <a href="https://github.com/user-attachments/assets/0cfa8bb8-62dc-4978-8b08-4251e6622e9e" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/2265b33c-4ca6-4c4a-bfd8-2fb1e7332311" width="260" alt="Nameplates 1"></a>
   <a href="https://github.com/user-attachments/assets/5fd2a4db-8525-47d3-b1ca-43532def5aec" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/0159d5c3-dc88-4aab-bf47-966b915a462e" width="260" alt="Nameplates 2"></a>
-  <a href="https://github.com/user-attachments/assets/e8f94334-b379-4ba0-9172-f6e68776a1ef" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/dafd3b86-764a-4f8a-b420-3cecb131ae4c" width="260" alt="Nameplates 3"></a>
   <a href="https://github.com/user-attachments/assets/492ca7c1-75cf-4bf7-8509-7dfcbd1831e5" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/5ee4c321-69c3-4ef7-8215-331c5f60c61e" width="260" alt="Nameplates 4"></a>
 </p>
 
@@ -142,7 +150,7 @@ Same job as SnowfallKeyPress, rebuilt for less overhead and a clearer setup. Pic
 
 
 <p>
-  <a href="https://github.com/user-attachments/assets/1fc9c57c-938e-4629-90cd-5ac9774806d9" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/de902cb0-3c8d-4e19-8a30-2212e5f0e6c2" width="260" alt="Faster Key Press"></a>
+  <img src="https://github.com/user-attachments/assets/1fc9c57c-938e-4629-90cd-5ac9774806d9" width="1042" alt="Faster Key Press">
 </p>
 
 ***
