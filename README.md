@@ -64,7 +64,13 @@ Hides gold, boost and recruiting spam, duplicate lines, chosen languages and pla
 
 
 
-![Chat Filter](media/chat-filter.png)
+<p>
+  <a href="https://github.com/user-attachments/assets/eef48eff-0694-4fb8-b516-abe215851bb2"><img src="https://github.com/user-attachments/assets/37f3b505-94e5-481b-ada0-21873fc2eb42" width="260" alt="Chat Filter 1"></a>
+  <a href="https://github.com/user-attachments/assets/16ce2b47-1cf4-4d1b-8dd7-ba760cbc552e"><img src="https://github.com/user-attachments/assets/eaee9c9b-372d-48c1-8658-f7201a126842" width="260" alt="Chat Filter 2"></a>
+  <a href="https://github.com/user-attachments/assets/8b2b452c-5c03-4cb4-8ff5-3c80c7597e3d"><img src="https://github.com/user-attachments/assets/11638084-ef6f-4268-929a-80ff1058a98d" width="260" alt="Chat Filter 3"></a>
+  <a href="https://github.com/user-attachments/assets/992c7d27-895f-49b6-bea3-ac26022971e2"><img src="https://github.com/user-attachments/assets/6fc0f76f-c925-425b-a503-7989fd7d2e10" width="260" alt="Chat Filter 4"></a>
+  <a href="https://github.com/user-attachments/assets/3acd4be4-5a94-41b7-8d40-01356499f429"><img src="https://github.com/user-attachments/assets/cf06a023-ab51-40a9-9582-0977207ceadd" width="260" alt="Chat Filter 5"></a>
+</p>
 
 ***
 
