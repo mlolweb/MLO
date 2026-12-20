@@ -3,6 +3,8 @@
 --
 -- 3.3.5 COMBAT_LOG_EVENT_UNFILTERED:
 -- timestamp, subevent, srcGUID, srcName, srcFlags, dstGUID, dstName, dstFlags, spellId
+-- Instant casts use SPELL_CAST_SUCCESS. Cast-time spells such as Hex use
+-- SPELL_AURA_APPLIED or SPELL_MISSED when the cast finishes.
 local ADDON = ...
 local MLO = _G.MLO
 local ns = MLO and MLO.GetNamespace and MLO.GetNamespace()

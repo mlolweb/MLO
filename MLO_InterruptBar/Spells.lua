@@ -509,8 +509,16 @@ function IB.LookupDuration(spellId)
 	return cd
 end
 
+-- 3.3.5 SPELL_CAST_SUCCESS fires for instant casts only. A spell with a cast
+-- time, such as Hex, logs SPELL_CAST_START and then AURA_APPLIED or MISSED.
+local CAST_DONE = {
+	SPELL_CAST_SUCCESS = true,
+	SPELL_AURA_APPLIED = true,
+	SPELL_MISSED = true,
+}
+
 function IB.AcceptCast(subevent, srcFlags, spellId, db)
-	if subevent ~= "SPELL_CAST_SUCCESS" then return nil end
+	if not CAST_DONE[subevent] then return nil end
 	if not IB.IsHostileCaster(srcFlags) then return nil end
 	local id = IB.Primary(spellId)
 	if not id or type(db) ~= "table" or type(db.spells) ~= "table" then return nil end
