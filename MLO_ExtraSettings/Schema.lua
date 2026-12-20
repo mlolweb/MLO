@@ -260,7 +260,7 @@ function ES.BuildSettingsTabs()
 				Hdr("Extras"),
 				Tog("ShowVolume", "Show volume slider", "Add a master volume slider above the character panel.", false),
 				Tog("ShowVanityControls", "Toggle helm / cloak", "Add helm and cloak checkboxes on the character panel.", false),
-				Tog("ShowFlightTimes", "Show flight times", "Show a flight progress bar. Times are learned as you fly routes.", true),
+				Tog("ShowFlightTimes", "Show flight times", "Show a flight progress bar. Times are learned as you fly routes.", false),
 				Rng("FlightBarScale", "Flight bar scale", "Size of the flight progress bar.", 1, 3, 0.1, false, parentOff("ShowFlightTimes")),
 				Rng("FlightBarWidth", "Flight bar width", "Width of the flight progress bar.", 100, 460, 10, false, parentOff("ShowFlightTimes")),
 				Tog("FlightBarBackground", "Flight bar background", "Show a background behind the flight bar.", false, parentOff("ShowFlightTimes")),

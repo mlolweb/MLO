@@ -5,7 +5,6 @@ local MLO = _G.MLO
 local ns = MLO and MLO.GetNamespace and MLO.GetNamespace()
 if not ns then return end
 local ES = ns.ExtraSettings
-local Timers = ns.Timers
 local T = ns.Theme
 
 local M = {}
@@ -15,6 +14,13 @@ local flightBar
 local flightStart
 local flightFrom
 local flightTo
+local flightDur
+local flightPos
+local taxiTakenAt
+local taxiSeen
+local taxiHooked
+local taxiPoll
+local flightEndedAt
 local pingHooked
 local volHolder
 
@@ -344,7 +350,90 @@ end
 
 ---------------------------------------------------------------------------
 -- Flight times (learn-as-you-fly)
+-- 3.3.5: UnitOnTaxi is still false when PLAYER_CONTROL_LOST fires at takeoff.
 ---------------------------------------------------------------------------
+local FLIGHT_TAKEOFF_WINDOW = 5
+local FLIGHT_CONFIRM_WAIT = 6
+local FLIGHT_LAND_HOLD = 3
+
+local function FlightTimesDB()
+	local db = ES.Get("FlightTimes")
+	if type(db) ~= "table" then
+		db = {}
+		ES.Set("FlightTimes", db)
+	end
+	return db
+end
+
+local function FlightKey(a, b)
+	return tostring(a or "") .. ">" .. tostring(b or "")
+end
+
+local function NodeName(i)
+	if not i or not TaxiNodeName then return nil end
+	local n = TaxiNodeName(i)
+	if type(n) ~= "string" or n == "" then return nil end
+	return string.match(n, "[^,]+") or n
+end
+
+local function CurrentTaxiName()
+	if NumTaxiNodes and TaxiNodeGetType then
+		local i
+		for i = 1, NumTaxiNodes() do
+			if TaxiNodeGetType(i) == "CURRENT" then
+				local n = NodeName(i)
+				if n then return n end
+			end
+		end
+	end
+	local z = GetMinimapZoneText and GetMinimapZoneText()
+	if type(z) == "string" and z ~= "" then return z end
+	return nil
+end
+
+local function FormatFlightTime(sec)
+	sec = math.max(0, math.floor((tonumber(sec) or 0) + 0.5))
+	local m = math.floor(sec / 60)
+	local s = sec % 60
+	if m > 0 then return string.format("%d:%02d", m, s) end
+	return string.format("%ds", s)
+end
+
+local function KnownFlightTime(from, to)
+	if not from or not to or from == "" or to == "" or from == to then return nil end
+	local db = FlightTimesDB()
+	local dur = db[FlightKey(from, to)] or db[FlightKey(to, from)]
+	if type(dur) == "number" and dur > 0 then return dur end
+	return nil
+end
+
+local function RememberFlightTime(from, to, dur)
+	local db = FlightTimesDB()
+	db[FlightKey(from, to)] = dur
+	db[FlightKey(to, from)] = dur
+	ES.Set("FlightTimes", db)
+end
+
+local function RecentlyLanded()
+	return flightEndedAt and (GetTime() - flightEndedAt) < FLIGHT_LAND_HOLD
+end
+
+local function StopTaxiPoll()
+	if taxiPoll then
+		taxiPoll:Cancel()
+		taxiPoll = nil
+	end
+end
+
+local function PlaceFlightBar(bar)
+	bar:ClearAllPoints()
+	if flightPos and flightPos.point then
+		bar:SetPoint(flightPos.point, UIParent, flightPos.rel or flightPos.point, flightPos.x or 0, flightPos.y or 0)
+	else
+		bar:SetPoint("TOP", UIParent, "TOP", 0, -80)
+	end
+end
+
 local function EnsureFlightBar()
 	if flightBar then return flightBar end
 	flightBar = CreateFrame("Frame", "MLOESFlightBar", UIParent)
@@ -354,7 +443,13 @@ local function EnsureFlightBar()
 	flightBar:EnableMouse(true)
 	flightBar:RegisterForDrag("LeftButton")
 	flightBar:SetScript("OnDragStart", flightBar.StartMoving)
-	flightBar:SetScript("OnDragStop", flightBar.StopMovingOrSizing)
+	flightBar:SetScript("OnDragStop", function(self)
+		self:StopMovingOrSizing()
+		local point, _, rel, x, y = self:GetPoint(1)
+		if point then
+			flightPos = { point = point, rel = rel, x = x, y = y }
+		end
+	end)
 	flightBar.bg = flightBar:CreateTexture(nil, "BACKGROUND")
 	flightBar.bg:SetAllPoints()
 	flightBar.bg:SetTexture(0.1, 0.1, 0.1, 0.8)
@@ -368,58 +463,174 @@ local function EnsureFlightBar()
 	return flightBar
 end
 
-local function FlightKey(a, b)
-	return tostring(a) .. ">" .. tostring(b)
-end
-
-local function OnTaxi()
-	if not ES.Get("ShowFlightTimes") then return end
-	flightFrom = GetMinimapZoneText()
-end
-
-local function OnStartFlight()
-	if not ES.Get("ShowFlightTimes") then return end
-	flightStart = GetTime()
+local function FinishFlight(save)
+	StopTaxiPoll()
+	if flightBar then
+		flightBar:SetScript("OnUpdate", nil)
+		flightBar:Hide()
+	end
+	local started, from, to = flightStart, flightFrom, flightTo
+	flightStart = nil
+	flightDur = nil
+	flightFrom = nil
 	flightTo = nil
+	taxiSeen = nil
+	taxiTakenAt = nil
+	flightEndedAt = GetTime()
+	if save and started and from and to and from ~= to then
+		local dur = GetTime() - started
+		if dur > 1 then
+			RememberFlightTime(from, to, dur)
+		end
+	end
+end
+
+local function UpdateFlightBar(self)
+	local elapsedT = GetTime() - (flightStart or GetTime())
+	local dest = ""
+	if ES.Get("FlightBarDestination") and flightTo and flightTo ~= "" then
+		dest = "  " .. flightTo
+	end
+	if flightDur and flightDur > 0 then
+		self.text:SetText(FormatFlightTime(math.max(0, flightDur - elapsedT)) .. dest)
+	else
+		self.text:SetText("Flight " .. FormatFlightTime(elapsedT) .. dest)
+	end
+	local frac = 1
+	if flightDur and flightDur > 0 then
+		frac = math.min(1, elapsedT / flightDur)
+	end
+	local w = self:GetWidth() or 230
+	if ES.Get("FlightBarFillBar") then
+		self.fill:SetWidth(math.max(1, w * frac))
+	else
+		self.fill:SetWidth(math.max(1, w * (1 - frac)))
+	end
+end
+
+local function OnFlightUpdate(self)
+	if not ES.IsRunning() or not ES.Get("ShowFlightTimes") then
+		FinishFlight(false)
+		return
+	end
+	if UnitOnTaxi("player") then
+		taxiSeen = true
+	elseif taxiSeen then
+		FinishFlight(true)
+		return
+	elseif flightStart and (GetTime() - flightStart) > FLIGHT_CONFIRM_WAIT then
+		FinishFlight(false)
+		return
+	end
+	UpdateFlightBar(self)
+end
+
+local function StartFlightBar()
+	if not ES.IsRunning() or not ES.Get("ShowFlightTimes") then return end
+	if RecentlyLanded() then return end
+	if flightStart and flightBar and flightBar:IsShown() then return end
+	if not flightFrom then flightFrom = CurrentTaxiName() end
+	flightStart = GetTime()
+	taxiSeen = UnitOnTaxi("player") and true or nil
+	flightDur = KnownFlightTime(flightFrom, flightTo)
 	local bar = EnsureFlightBar()
 	local w = tonumber(ES.Get("FlightBarWidth")) or 230
 	local sc = tonumber(ES.Get("FlightBarScale")) or 1.5
 	bar:SetWidth(w)
 	bar:SetScale(sc)
-	bar:ClearAllPoints()
-	bar:SetPoint("TOP", UIParent, "TOP", 0, -80)
+	PlaceFlightBar(bar)
 	if ES.Get("FlightBarBackground") then bar.bg:Show() else bar.bg:Hide() end
-	local db = ES.Get("FlightTimes")
-	if type(db) ~= "table" then db = {}; ES.Set("FlightTimes", db) end
-	-- destination unknown until node; show elapsed
 	bar:Show()
-	bar:SetScript("OnUpdate", function(self, elapsed)
-		if not UnitOnTaxi("player") then
-			self:SetScript("OnUpdate", nil)
-			self:Hide()
-			if flightStart and flightFrom then
-				local dur = GetTime() - flightStart
-				local key = FlightKey(flightFrom, GetMinimapZoneText())
-				db[key] = dur
-				ES.Set("FlightTimes", db)
-			end
-			flightStart = nil
-			return
+	UpdateFlightBar(bar)
+	bar:SetScript("OnUpdate", OnFlightUpdate)
+end
+
+local function RecentTaxiTake()
+	return taxiTakenAt and (GetTime() - taxiTakenAt) <= FLIGHT_TAKEOFF_WINDOW
+end
+
+local function PollTaxiStart()
+	taxiPoll = nil
+	if not ES.IsRunning() or not ES.Get("ShowFlightTimes") then return end
+	if flightStart then return end
+	if UnitOnTaxi("player") then
+		taxiTakenAt = nil
+		StartFlightBar()
+		return
+	end
+	if RecentTaxiTake() then
+		local plug = ES.Plugin()
+		if plug and plug.After then
+			taxiPoll = plug:After(0.1, PollTaxiStart)
 		end
-		local elapsedT = GetTime() - (flightStart or GetTime())
-		local dest = ES.Get("FlightBarDestination") and ("  " .. (GetMinimapZoneText() or "")) or ""
-		self.text:SetText(string.format("Flight %.0fs%s", elapsedT, dest))
-		local frac = 1
-		local known = db[FlightKey(flightFrom, GetMinimapZoneText())]
-		if known and known > 0 then
-			frac = math.min(1, elapsedT / known)
-		end
-		if ES.Get("FlightBarFillBar") then
-			self.fill:SetWidth(math.max(1, self:GetWidth() * frac))
-		else
-			self.fill:SetWidth(math.max(1, self:GetWidth() * (1 - frac)))
-		end
-	end)
+	else
+		taxiTakenAt = nil
+	end
+end
+
+local function OnTakeTaxiNode(node)
+	if not ES.IsRunning() or not ES.Get("ShowFlightTimes") then return end
+	flightEndedAt = nil
+	taxiTakenAt = GetTime()
+	flightFrom = CurrentTaxiName()
+	flightTo = NodeName(node)
+	flightDur = KnownFlightTime(flightFrom, flightTo)
+	StopTaxiPoll()
+	local plug = ES.Plugin()
+	if plug and plug.After then
+		taxiPoll = plug:After(0.1, PollTaxiStart)
+	end
+end
+
+local function OnTaxiMapOpened()
+	if not ES.Get("ShowFlightTimes") then return end
+	flightFrom = CurrentTaxiName()
+end
+
+local function OnTaxiNodeEnter(button)
+	if not ES.IsRunning() or not ES.Get("ShowFlightTimes") then return end
+	if not button or not GameTooltip then return end
+	local dest = NodeName(button.GetID and button:GetID())
+	local from = CurrentTaxiName()
+	if not from or not dest or from == dest then return end
+	local dur = KnownFlightTime(from, dest)
+	if dur then
+		GameTooltip:AddLine("Duration: " .. FormatFlightTime(dur), 0.9, 0.9, 0.9)
+		GameTooltip:Show()
+	end
+end
+
+local function SetupFlightHooks()
+	if taxiHooked then return end
+	taxiHooked = true
+	if TakeTaxiNode then
+		hooksecurefunc("TakeTaxiNode", OnTakeTaxiNode)
+	end
+	if TaxiNodeOnButtonEnter then
+		hooksecurefunc("TaxiNodeOnButtonEnter", OnTaxiNodeEnter)
+	end
+end
+
+local function OnControlLost()
+	if not ES.IsRunning() or not ES.Get("ShowFlightTimes") then return end
+	if RecentlyLanded() then return end
+	if RecentTaxiTake() or UnitOnTaxi("player") then
+		taxiTakenAt = nil
+		StartFlightBar()
+	end
+end
+
+local function OnControlGained()
+	if flightStart then
+		FinishFlight(true)
+	end
+end
+
+local function CheckFlightResume()
+	if RecentlyLanded() then return end
+	if ES.IsRunning() and ES.Get("ShowFlightTimes") and UnitOnTaxi("player") then
+		StartFlightBar()
+	end
 end
 
 function M:Apply()
@@ -429,6 +640,12 @@ function M:Apply()
 	ApplyProfessions()
 	ApplyExtras()
 	SetupPing()
+	SetupFlightHooks()
+	if ES.Get("ShowFlightTimes") then
+		CheckFlightResume()
+	else
+		FinishFlight(false)
+	end
 end
 
 function M:Refresh(key)
@@ -443,6 +660,7 @@ function M:Enable()
 end
 
 function M:Disable()
+	FinishFlight(false)
 	if flightBar then flightBar:Hide(); flightBar:SetScript("OnUpdate", nil) end
 	RestoreMinimapDefaults()
 	if volHolder then volHolder:Hide() end
@@ -455,12 +673,14 @@ function M:Disable()
 end
 
 function M.RegisterEvents(plug)
-	plug:RegisterEvent("TAXIMAP_OPENED", OnTaxi)
-	plug:RegisterEvent("PLAYER_CONTROL_LOST", function()
-		if UnitOnTaxi("player") then OnStartFlight() end
-	end)
+	plug:RegisterEvent("TAXIMAP_OPENED", OnTaxiMapOpened)
+	plug:RegisterEvent("PLAYER_CONTROL_LOST", OnControlLost)
+	plug:RegisterEvent("PLAYER_CONTROL_GAINED", OnControlGained)
 	plug:RegisterEvent("PLAYER_ENTERING_WORLD", function()
-		if ES.IsRunning() then M:Apply() end
+		if ES.IsRunning() then
+			M:Apply()
+			CheckFlightResume()
+		end
 	end)
 end
 

@@ -47,6 +47,8 @@ local lastAnnounceAt = 0
 local pendingAnnounce = false
 local replyAt = nil
 local remoteNewer = {}
+local seenPayload = {}
+local announceOnJoin = true
 
 local function featureKey(id)
 	if id == "__general" then return "hub" end
@@ -236,13 +238,23 @@ local function scheduleReply()
 	end
 end
 
+local function shortName(sender)
+	if type(sender) ~= "string" or sender == "" then return nil end
+	return string.match(sender, "^([^%-]+)") or sender
+end
+
 local function isSelf(sender)
-	if type(sender) ~= "string" or sender == "" then return false end
-	if type(UnitName) ~= "function" then return false end
+	local short = shortName(sender)
+	if not short or type(UnitName) ~= "function" then return false end
 	local mine = UnitName("player")
 	if type(mine) ~= "string" or mine == "" then return false end
-	local short = string.match(sender, "^([^%-]+)") or sender
 	return short == mine
+end
+
+local function forgetPeers()
+	seenPayload = {}
+	announceOnJoin = true
+	replyAt = nil
 end
 
 function VS.Ingest(msg, sender)
@@ -258,7 +270,14 @@ function VS.Ingest(msg, sender)
 		end
 	end
 	if changed then notifyUI() end
-	scheduleReply()
+	-- Reply only when this player is new, or their versions changed.
+	-- Answering every packet makes two players repeat the same list forever.
+	local who = shortName(sender)
+	local raw = normalizePayload(msg)
+	if who and raw and seenPayload[who] ~= raw then
+		seenPayload[who] = raw
+		scheduleReply()
+	end
 	return true
 end
 
@@ -408,6 +427,10 @@ local function settleChannel()
 	channelId = id
 	hideChannel()
 	restoreSay(id)
+	if announceOnJoin then
+		announceOnJoin = false
+		requestAnnounce()
+	end
 end
 
 local function joinChannel()
@@ -460,6 +483,7 @@ local function onNotice(...)
 	if notice == "YOU_LEFT" then
 		channelId = nil
 		worldAt = nil
+		forgetPeers()
 		joinChannel()
 		return
 	end
@@ -503,6 +527,7 @@ local function onUpdate(self, elapsed)
 			checkElapsed = 0
 			if not readChannelId() then
 				channelId = nil
+				forgetPeers()
 				joinChannel()
 			end
 		end
@@ -518,7 +543,7 @@ function VS.Start()
 	if running then return end
 	if type(CreateFrame) ~= "function" then return end
 	running = true
-	requestAnnounce()
+	forgetPeers()
 	installFilter()
 	installChannelListHook()
 	if not frame then frame = CreateFrame("Frame") end
@@ -536,6 +561,8 @@ function VS.Stop()
 	running = false
 	pendingAnnounce = false
 	replyAt = nil
+	seenPayload = {}
+	announceOnJoin = true
 	if channelId and type(LeaveChannelByName) == "function" then
 		pcall(LeaveChannelByName, CHANNEL_NAME)
 	end

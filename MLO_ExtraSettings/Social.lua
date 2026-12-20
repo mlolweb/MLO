@@ -9,14 +9,14 @@ local ES = ns.ExtraSettings
 local M = {}
 ES.RegisterModule("Social", M)
 
-local function OnDuel(event, name)
+local function OnDuel(_, event, name)
 	if not ES.Get("NoDuelRequests") then return end
 	if ES.FriendCheck(name) then return end
 	CancelDuel()
 	StaticPopup_Hide("DUEL_REQUESTED")
 end
 
-local function OnPartyInvite(event, name)
+local function OnPartyInvite(_, event, name)
 	if ES.Get("AcceptPartyFriends") and ES.FriendCheck(name) then
 		-- accept unless in BG queue (simple check)
 		if GetBattlefieldStatus and GetBattlefieldStatus(1) == "queued" then return end
@@ -39,14 +39,14 @@ local function OnPartyInvite(event, name)
 	end
 end
 
-local function OnGuildInvite(event, name)
+local function OnGuildInvite(_, event, name)
 	if not ES.Get("NoGuildInvites") then return end
 	if ES.FriendCheck(name) then return end
 	DeclineGuild()
 	StaticPopup_Hide("GUILD_INVITE")
 end
 
-local function OnWhisper(event, msg, sender)
+local function OnWhisper(_, event, msg, sender)
 	if not ES.Get("InviteFromWhisper") then return end
 	local key = string.lower(tostring(ES.Get("InvKey") or "inv"):gsub("^%s+", ""):gsub("%s+$", ""))
 	local body = string.lower(tostring(msg or ""):gsub("^%s+", ""):gsub("%s+$", ""))

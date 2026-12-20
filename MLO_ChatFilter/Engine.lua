@@ -658,9 +658,17 @@ local LATAM_WEIGHT = {
 	progresar = 3, progreso = 2, progresando = 2,
 	tanke = 2, tanque = 2, sanador = 2, sanadores = 2, dpsero = 2, dpsera = 2,
 	hardmode = 1, hermode = 1, -- often paired with ES words on Icecrown
-	-- Portuguese
+	-- Portuguese (recruitment spam often uses BR slang: pra, recrutando)
 	procuro = 3, obrigado = 3, obrigada = 3, alguem = 3, voces = 2, voce = 2,
 	quero = 2, tenho = 2, preciso = 3, aqui = 1, agora = 1,
+	recrutando = 3, recrutamos = 3, recrutamento = 3, recuta = 2,
+	procuramos = 3, procurando = 3, precisamos = 3,
+	maior = 2, maiores = 2, melhor = 3, melhores = 3,
+	nossa = 2, nosso = 2, nossos = 2, nossas = 2,
+	prontos = 2, pronto = 2, prontas = 2, pronta = 2,
+	evoluir = 3, evoluindo = 3, evolucao = 2,
+	pra = 2, venha = 2, venham = 2, junte = 2, juntar = 2,
+	interessados = 3, interessado = 2, desejamos = 2, segundo = 1,
 	-- Common Icecrown LatAm LFG / guild spam stems
 	latam = 2, latina = 2, latino = 2, espanol = 3, spanish = 1,
 	brasileiro = 3, brasil = 2, argentina = 2, mexico = 1, chile = 1,
