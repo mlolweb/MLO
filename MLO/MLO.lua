@@ -99,6 +99,13 @@ local function QueueWindowRestore()
 	-- After the world UI is up (Reload UI / login); short delay so plugins finish StartAll
 	MLO:After(0.3, function()
 		restoreQueued = false
+		if LoadingScreenFrame and LoadingScreenFrame.IsShown then
+			local ok, shown = pcall(LoadingScreenFrame.IsShown, LoadingScreenFrame)
+			if ok and shown then
+				QueueWindowRestore()
+				return
+			end
+		end
 		if ns.Window and ns.Window.TryRestoreAfterReload then
 			ns.Window.TryRestoreAfterReload()
 		end

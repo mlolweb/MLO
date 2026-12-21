@@ -40,8 +40,6 @@ local listHookInstalled = false
 local channelId = nil
 local joinElapsed = 0
 local checkElapsed = 0
-local worldAt = nil
-local JOIN_AFTER = 8
 local lastSendAt = 0
 local lastAnnounceAt = 0
 local pendingAnnounce = false
@@ -49,6 +47,12 @@ local replyAt = nil
 local remoteNewer = {}
 local seenPayload = {}
 local announceOnJoin = true
+local joining = false
+local hiding = false
+local enteredWorld = false
+local sawFrame = false
+local hiddenId = nil
+local rejoinWait = 0
 
 local function featureKey(id)
 	if id == "__general" then return "hub" end
@@ -352,7 +356,24 @@ local function installChannelListHook()
 	hooksecurefunc("CreateChatChannelList", hideChannelListRow)
 end
 
+local function loadingScreenVisible()
+	if LoadingScreenFrame and LoadingScreenFrame.IsShown then
+		local ok, shown = pcall(LoadingScreenFrame.IsShown, LoadingScreenFrame)
+		if ok and shown then return true end
+	end
+	return false
+end
+
+-- The loading screen pumps OnUpdate with elapsed 0. Joining or hiding a channel
+-- there can keep the client from finishing login.
+local function worldOpen()
+	if loadingScreenVisible() then return false end
+	return enteredWorld or sawFrame
+end
+
 local function hideChannel()
+	if hiding then return end
+	hiding = true
 	local windows = NUM_CHAT_WINDOWS or 7
 	local i
 	for i = 1, windows do
@@ -364,6 +385,7 @@ local function hideChannel()
 			pcall(ChatFrame_RemoveChannel, chat, CHANNEL_NAME)
 		end
 	end
+	hiding = false
 end
 
 local function namedChannel(name)
@@ -375,19 +397,14 @@ local function namedChannel(name)
 end
 
 -- City channels take the low numbers. Joining before them makes MLOv1 channel 1 or 2.
+-- Wait until the world is up and one of those channels already has a number.
 local function joinAllowed()
+	if not worldOpen() then return false end
+	if rejoinWait > 0 then return false end
 	if namedChannel("General") or namedChannel("Trade") or namedChannel("LocalDefense") then
 		return true
 	end
-	if not worldAt and type(GetRealZoneText) == "function" then
-		local zone = GetRealZoneText()
-		if type(zone) == "string" and zone ~= "" then
-			worldAt = (type(GetTime) == "function" and GetTime()) or 0
-		end
-	end
-	if not worldAt then return false end
-	local now = (type(GetTime) == "function" and GetTime()) or 0
-	return (now - worldAt) >= JOIN_AFTER
+	return false
 end
 
 local function restoreSay(id)
@@ -425,7 +442,10 @@ local function settleChannel()
 	local id = readChannelId()
 	if not id then return end
 	channelId = id
-	hideChannel()
+	if hiddenId ~= id then
+		hideChannel()
+		hiddenId = id
+	end
 	restoreSay(id)
 	if announceOnJoin then
 		announceOnJoin = false
@@ -434,8 +454,10 @@ local function settleChannel()
 end
 
 local function joinChannel()
+	if joining then return end
 	if channelId and readChannelId() then return end
 	if not joinAllowed() then return end
+	joining = true
 	if type(JoinTemporaryChannel) == "function" then
 		pcall(JoinTemporaryChannel, CHANNEL_NAME)
 	end
@@ -444,9 +466,11 @@ local function joinChannel()
 	end
 	if not readChannelId() then
 		channelId = nil
+		joining = false
 		return
 	end
 	settleChannel()
+	joining = false
 end
 
 local function sendNow(text)
@@ -482,11 +506,15 @@ local function onNotice(...)
 	if not isSyncChannel(channelString, channelName) then return end
 	if notice == "YOU_LEFT" then
 		channelId = nil
-		worldAt = nil
+		hiddenId = nil
 		forgetPeers()
-		joinChannel()
+		-- Rejoin later. Joining again from this notice can loop if hide left the channel.
+		rejoinWait = JOIN_RETRY
 		return
 	end
+	if joining or hiding then return end
+	-- Hiding the channel during the loading screen can stall enter-world.
+	if not worldOpen() then return end
 	settleChannel()
 end
 
@@ -507,14 +535,21 @@ local function onEvent(self, event, ...)
 		return
 	end
 	if event == "PLAYER_ENTERING_WORLD" then
-		worldAt = nil
-		if not channelId then joinChannel() end
+		enteredWorld = true
 	end
 end
 
 local function onUpdate(self, elapsed)
 	if not running then return end
 	elapsed = elapsed or 0
+	-- Loading-screen pumps use elapsed 0. Do no channel work until a real frame.
+	if elapsed <= 0 then return end
+	sawFrame = true
+	if rejoinWait > 0 then
+		rejoinWait = rejoinWait - elapsed
+		if rejoinWait < 0 then rejoinWait = 0 end
+	end
+	if not worldOpen() then return end
 	if not channelId then
 		joinElapsed = joinElapsed + elapsed
 		if joinElapsed >= JOIN_RETRY then
@@ -527,6 +562,7 @@ local function onUpdate(self, elapsed)
 			checkElapsed = 0
 			if not readChannelId() then
 				channelId = nil
+				hiddenId = nil
 				forgetPeers()
 				joinChannel()
 			end
@@ -553,7 +589,7 @@ function VS.Start()
 	frame:RegisterEvent("CHAT_MSG_CHANNEL_NOTICE")
 	frame:RegisterEvent("PLAYER_ENTERING_WORLD")
 	frame:RegisterEvent("PLAYER_LOGOUT")
-	joinChannel()
+	joinElapsed = JOIN_RETRY
 end
 
 function VS.Stop()
@@ -563,6 +599,10 @@ function VS.Stop()
 	replyAt = nil
 	seenPayload = {}
 	announceOnJoin = true
+	rejoinWait = 0
+	hiddenId = nil
+	joining = false
+	hiding = false
 	if channelId and type(LeaveChannelByName) == "function" then
 		pcall(LeaveChannelByName, CHANNEL_NAME)
 	end

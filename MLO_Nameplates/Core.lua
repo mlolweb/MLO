@@ -46,7 +46,16 @@ local passes, passTimer = 0, nil
 local verifyElapsed = 0
 local lastSaved = nil
 local hooksInstalled = false
+local scanPending = false
 NP.shiftCount = 0
+
+local function loadingBusy()
+	if LoadingScreenFrame and LoadingScreenFrame.IsShown then
+		local ok, shown = pcall(LoadingScreenFrame.IsShown, LoadingScreenFrame)
+		if ok and shown then return true end
+	end
+	return false
+end
 
 local function Print(msg)
 	if plugin and plugin.Print then plugin:Print(tostring(msg)) end
@@ -345,6 +354,13 @@ end
 
 local function ForceRescan()
 	if not active then return end
+	-- Login calls this while the loading screen is still up. Scanning and
+	-- moving plates there can keep the client from finishing enter-world.
+	if loadingBusy() then
+		scanPending = true
+		return
+	end
+	scanPending = false
 	lastN = -1
 	Scan(true)
 	if db then ApplyAll() end
@@ -367,6 +383,11 @@ local function OnScannerUpdate(_, elapsed)
 	-- The loading screen calls OnUpdate with elapsed 0 in a loop until the UI
 	-- stops changing. Scanning or moving plates there never lets login finish.
 	if not elapsed or elapsed <= 0 then return end
+	if scanPending or loadingBusy() then
+		if loadingBusy() then return end
+		ForceRescan()
+		if NP.Style and NP.Style.Refresh then NP.Style.Refresh() end
+	end
 	local n = WorldFrame:GetNumChildren()
 	if n ~= lastN then
 		lastN = n
@@ -523,12 +544,16 @@ function NP.Start()
 	EnsureEvents()
 	SyncSavedDistance(true)
 	scanner:Show()
-	ForceRescan()
 	if NP.Style then
 		if NP.Style.Watch then NP.Style.Watch(plates) end
 		if NP.Style.Bind then NP.Style.Bind(db) end
-		if NP.Style.Refresh then NP.Style.Refresh() end
 	end
+	if loadingBusy() then
+		scanPending = true
+		return
+	end
+	ForceRescan()
+	if NP.Style and NP.Style.Refresh then NP.Style.Refresh() end
 end
 
 function NP.Stop()
