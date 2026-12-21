@@ -185,10 +185,118 @@ local function ApplyMaxChatLines()
 	end
 end
 
-local function ApplyChat()
-	if ES.IsRunning() and ES.Get("NoCombatLogTab") and ChatFrame2 and FCF_Close then
-		pcall(FCF_Close, ChatFrame2)
+-- FCF_Close undocks the combat log and strips its message groups, so the tab
+-- cannot be brought back by unchecking the option. Hide the docked tab instead.
+local combatLogHooks
+local combatLogTabHiddenByUs
+local function CombatLogTab()
+	return _G.ChatFrame2Tab
+end
+
+local function CombatLogWantedHidden()
+	return ES.IsRunning() and ES.Get("NoCombatLogTab")
+end
+
+local function CombatLogClosed()
+	local frame = _G.ChatFrame2
+	local tab = CombatLogTab()
+	if not frame then return false end
+	if tab and tab.IsShown and not tab:IsShown() then return true end
+	local list = frame.messageTypeList
+	if type(list) == "table" and not list[1] then return true end
+	return false
+end
+
+local function HideCombatLogTab()
+	local frame = _G.ChatFrame2
+	local tab = CombatLogTab()
+	if not frame or not tab then return end
+	if not frame.isDocked then return end
+	if tab.EnableMouse then tab:EnableMouse(false) end
+	if tab.SetText then tab:SetText(" ") end
+	if tab.SetScale then tab:SetScale(0.01) end
+	if tab.SetWidth then tab:SetWidth(0.01) end
+	if tab.SetHeight then tab:SetHeight(0.01) end
+	combatLogTabHiddenByUs = true
+end
+
+local function RestoreCombatLogTab()
+	local frame = _G.ChatFrame2
+	local tab = CombatLogTab()
+	if tab then
+		if tab.SetScale then tab:SetScale(1) end
+		if tab.EnableMouse then tab:EnableMouse(true) end
+		if tab.Show then tab:Show() end
 	end
+	local name = _G.COMBAT_LOG or "Combat Log"
+	if frame and type(FCF_SetWindowName) == "function" then
+		pcall(FCF_SetWindowName, frame, name)
+	elseif tab and tab.SetText then
+		tab:SetText(name)
+	end
+end
+
+local function RestoreCombatLog()
+	local frame = _G.ChatFrame2
+	if not frame then return end
+	RestoreCombatLogTab()
+	if type(SetChatWindowShown) == "function" then
+		pcall(SetChatWindowShown, 2, 1)
+	end
+	if not frame.isDocked and type(FCF_DockFrame) == "function" then
+		pcall(FCF_DockFrame, frame, 2)
+	end
+	if not frame.isDocked and frame.Show then
+		frame:Show()
+	end
+	local list = frame.messageTypeList
+	if type(ChatFrame_ActivateCombatMessages) == "function" and (type(list) ~= "table" or not list[1]) then
+		pcall(ChatFrame_ActivateCombatMessages, frame)
+	end
+	if type(FCF_DockUpdate) == "function" then
+		pcall(FCF_DockUpdate)
+	end
+	if type(Blizzard_CombatLog_Update_QuickButtons) == "function" then
+		pcall(Blizzard_CombatLog_Update_QuickButtons)
+	end
+end
+
+local function ApplyCombatLogTab(forceShow)
+	if not forceShow and CombatLogWantedHidden() then
+		-- Already closed by the old FCF_Close path: leave it closed while hidden.
+		if CombatLogClosed() then return end
+		HideCombatLogTab()
+		return
+	end
+	if CombatLogClosed() then
+		RestoreCombatLog()
+		combatLogTabHiddenByUs = nil
+		return
+	end
+	if combatLogTabHiddenByUs then
+		RestoreCombatLogTab()
+		if type(FCF_DockUpdate) == "function" then
+			pcall(FCF_DockUpdate)
+		end
+		combatLogTabHiddenByUs = nil
+	end
+end
+
+local function EnsureCombatLogHooks()
+	if combatLogHooks then return end
+	combatLogHooks = true
+	if type(hooksecurefunc) == "function" then
+		hooksecurefunc("FCF_SetTabPosition", function(chatFrame)
+			if chatFrame == _G.ChatFrame2 and CombatLogWantedHidden() and not CombatLogClosed() then
+				HideCombatLogTab()
+			end
+		end)
+	end
+end
+
+local function ApplyChat()
+	EnsureCombatLogHooks()
+	ApplyCombatLogTab()
 	ApplyChatButtons()
 	ApplyFontSizes()
 	ApplyChatLayout()
@@ -277,6 +385,8 @@ local function EnsureRecentCopyFrame()
 		copy:Hide()
 	end)
 	copy.edit:SetScript("OnCursorChanged", function(self, x, y, w, h)
+		if copy._scrolling then return end
+		copy._scrolling = true
 		local top = copy.scroll:GetVerticalScroll()
 		local height = copy.scroll:GetHeight() or 0
 		y = -(y or 0)
@@ -285,6 +395,12 @@ local function EnsureRecentCopyFrame()
 		elseif y + (h or 0) > top + height then
 			copy.scroll:SetVerticalScroll(y + (h or 0) - height)
 		end
+		copy._scrolling = nil
+	end)
+	copy:SetScript("OnHide", function(self)
+		self:SetScript("OnUpdate", nil)
+		self._scrollTries = nil
+		if self.edit then self.edit:ClearFocus() end
 	end)
 
 	-- Esc closes via special frames list.
@@ -298,6 +414,20 @@ local function EnsureRecentCopyFrame()
 	return copy
 end
 
+-- 3.3.5 EditBox caret walks can freeze on chat markup, links, and a trailing
+-- colour escape. Keep the copy text plain.
+local function PlainChatLine(msg)
+	if type(msg) ~= "string" or msg == "" then return nil end
+	msg = string.gsub(msg, "|T.-|t", "")
+	msg = string.gsub(msg, "|H.-|h(.-)|h", "%1")
+	msg = string.gsub(msg, "|c%x%x%x%x%x%x%x%x", "")
+	msg = string.gsub(msg, "|r", "")
+	msg = string.gsub(msg, "|n", " ")
+	msg = string.gsub(msg, "|", "||")
+	if msg == "" then return nil end
+	return msg
+end
+
 -- Build text from the live chat frame (3.3.5 has GetNumMessages / GetMessageInfo).
 local function CollectRecentChat(frame)
 	local lines = {}
@@ -307,8 +437,8 @@ local function CollectRecentChat(frame)
 		if num > 128 then start = num - 127 end
 		local i
 		for i = start, num do
-			local msg = frame:GetMessageInfo(i)
-			if msg and msg ~= "" then
+			local msg = PlainChatLine(frame:GetMessageInfo(i))
+			if msg then
 				lines[#lines + 1] = msg
 			end
 		end
@@ -350,20 +480,18 @@ local function ShowRecentChat(frame)
 	copy.edit:SetText(text)
 
 	copy:Show()
-	-- HighlightText jumps the scroll to the top; scroll to bottom after layout settles.
-	local len = string.len(text or "")
-	copy.edit:SetFocus()
-	copy.edit:SetCursorPosition(len)
-	copy.edit:HighlightText()
+	if copy.edit.ClearFocus then copy.edit:ClearFocus() end
+	-- Do not HighlightText or jump the caret to the end: that walk freezes 3.3.5
+	-- when a chat line still has markup. Scroll after layout settles.
 	ScrollRecentToBottom(copy)
-	copy._scrollBottomAt = (GetTime and GetTime() or 0) + 0.15
-	copy:SetScript("OnUpdate", function(self)
+	copy._scrollTries = 0
+	copy:SetScript("OnUpdate", function(self, elapsed)
+		if not elapsed or elapsed <= 0 then return end
+		self._scrollTries = (self._scrollTries or 0) + 1
 		ScrollRecentToBottom(self)
-		local now = GetTime and GetTime() or 0
-		if now >= (self._scrollBottomAt or 0) then
+		if self._scrollTries >= 3 then
 			self:SetScript("OnUpdate", nil)
-			self._scrollBottomAt = nil
-			ScrollRecentToBottom(self)
+			self._scrollTries = nil
 		end
 	end)
 end
@@ -433,6 +561,7 @@ function M:Enable()
 end
 
 function M:Disable()
+	ApplyCombatLogTab(true)
 	ApplyChatButtons()
 	ApplyFontSizes()
 	ApplyChatLayout()
@@ -446,6 +575,9 @@ end
 function M.RegisterEvents(plug)
 	plug:RegisterEvent("PLAYER_ENTERING_WORLD", function()
 		if ES.IsRunning() then M:Apply() end
+	end)
+	plug:RegisterEvent("UPDATE_CHAT_WINDOWS", function()
+		if ES.IsRunning() then ApplyCombatLogTab() end
 	end)
 end
 
