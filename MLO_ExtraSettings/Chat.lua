@@ -11,7 +11,10 @@ ES.RegisterModule("Chat", M)
 
 local DEFAULT_CHAT_FONT_HEIGHTS = { 12, 14, 16, 18 }
 local MORE_CHAT_FONT_HEIGHTS = { 10, 12, 14, 16, 18, 20, 22, 24, 26, 28 }
-local chatButtonHooks
+local chatButtonHost
+local chatButtonSaved = {}
+local chatButtonHooked = {}
+local chatButtonReparenting
 local savedClamp = {}
 local CLASS_COLOR_GROUPS = {
 	"SAY", "EMOTE", "YELL", "GUILD", "OFFICER", "WHISPER",
@@ -21,43 +24,100 @@ local CLASS_COLOR_GROUPS = {
 }
 local STICKY_TYPES = { "SAY", "PARTY", "RAID", "GUILD", "OFFICER", "WHISPER", "CHANNEL" }
 
-local function ApplyChatButtons()
-	local hide = ES.IsRunning() and ES.Get("NoChatButtons")
+-- Hide by parking frames on a hidden host. Do not Hide() and then hook Show()
+-- to Hide() again: chat addons Show the same buttons, and that fight can freeze
+-- the client.
+local function ChatButtonsWantedHidden()
+	return ES.IsRunning() and ES.Get("NoChatButtons")
+end
+
+local function ChatButtonHost()
+	if not chatButtonHost then
+		chatButtonHost = CreateFrame("Frame", "MLOESChatButtonHost", UIParent)
+		chatButtonHost:Hide()
+	end
+	return chatButtonHost
+end
+
+local function ChatButtonFrames()
+	local list = {}
+	local function add(frame)
+		if frame then list[#list + 1] = frame end
+	end
 	local i
 	for i = 1, NUM_CHAT_WINDOWS do
-		local bf = _G["ChatFrame" .. i .. "ButtonFrame"]
-		if bf then
-			if hide then bf:Hide() else bf:Show() end
-		end
-		local up = _G["ChatFrame" .. i .. "ButtonFrameUpButton"]
-		local down = _G["ChatFrame" .. i .. "ButtonFrameDownButton"]
-		local bot = _G["ChatFrame" .. i .. "ButtonFrameBottomButton"]
-		if up then if hide then up:Hide() else up:Show() end end
-		if down then if hide then down:Hide() else down:Show() end end
-		if bot then if hide then bot:Hide() else bot:Show() end end
+		add(_G["ChatFrame" .. i .. "ButtonFrame"])
+		add(_G["ChatFrame" .. i .. "ButtonFrameUpButton"])
+		add(_G["ChatFrame" .. i .. "ButtonFrameDownButton"])
+		add(_G["ChatFrame" .. i .. "ButtonFrameBottomButton"])
+		add(_G["ChatFrame" .. i .. "ButtonFrameMinimizeButton"])
 	end
-	if ChatFrameMenuButton then
-		if hide then ChatFrameMenuButton:Hide() else ChatFrameMenuButton:Show() end
-	end
-	if FriendsMicroButton then
-		if hide then FriendsMicroButton:Hide() else FriendsMicroButton:Show() end
-	end
+	add(ChatFrameMenuButton)
+	add(FriendsMicroButton)
+	return list
+end
 
-	if hide and not chatButtonHooks then
-		chatButtonHooks = true
-		local function KeepHidden(frame)
-			if not frame then return end
-			hooksecurefunc(frame, "Show", function()
-				if ES.IsRunning() and ES.Get("NoChatButtons") then
-					frame:Hide()
-				end
-			end)
+local function ParkChatButton(frame)
+	if not frame then return end
+	local host = ChatButtonHost()
+	if not chatButtonSaved[frame] then
+		chatButtonSaved[frame] = {
+			parent = frame.GetParent and frame:GetParent() or nil,
+			mouse = (not frame.IsMouseEnabled) or frame:IsMouseEnabled(),
+		}
+	end
+	if frame.GetParent and frame:GetParent() ~= host then
+		chatButtonReparenting = true
+		frame:SetParent(host)
+		chatButtonReparenting = nil
+	end
+	if frame.EnableMouse then frame:EnableMouse(false) end
+end
+
+local function RestoreChatButton(frame)
+	local saved = frame and chatButtonSaved[frame]
+	if not saved then return end
+	chatButtonReparenting = true
+	if frame.SetParent then frame:SetParent(saved.parent or UIParent) end
+	chatButtonReparenting = nil
+	if frame.EnableMouse then frame:EnableMouse(saved.mouse and true or false) end
+	chatButtonSaved[frame] = nil
+end
+
+local function KeepChatButtonParked(frame)
+	if not frame or chatButtonHooked[frame] then return end
+	if type(hooksecurefunc) ~= "function" then return end
+	chatButtonHooked[frame] = true
+	hooksecurefunc(frame, "SetParent", function(self, parent)
+		if chatButtonReparenting then return end
+		if not ChatButtonsWantedHidden() then return end
+		if parent ~= chatButtonHost then
+			ParkChatButton(self)
 		end
-		for i = 1, NUM_CHAT_WINDOWS do
-			KeepHidden(_G["ChatFrame" .. i .. "ButtonFrame"])
+	end)
+end
+
+local function EnsureChatButtonHooks()
+	local frames = ChatButtonFrames()
+	local i
+	for i = 1, #frames do
+		KeepChatButtonParked(frames[i])
+	end
+end
+
+local function ApplyChatButtons(forceShow)
+	local hide = not forceShow and ChatButtonsWantedHidden()
+	EnsureChatButtonHooks()
+	local frames = ChatButtonFrames()
+	local i
+	if hide then
+		for i = 1, #frames do
+			ParkChatButton(frames[i])
 		end
-		KeepHidden(ChatFrameMenuButton)
-		KeepHidden(FriendsMicroButton)
+	else
+		for i = 1, #frames do
+			RestoreChatButton(frames[i])
+		end
 	end
 end
 
@@ -187,8 +247,15 @@ end
 
 -- FCF_Close undocks the combat log and strips its message groups, so the tab
 -- cannot be brought back by unchecking the option. Hide the docked tab instead.
+-- Restore must put scale, height and dock position back: this client parks
+-- ChatFrame2Tab at x=0 on UPDATE_CHAT_WINDOWS, which lays Combat over General.
 local combatLogHooks
 local combatLogTabHiddenByUs
+local combatLogTabHeight
+local combatLogRestored
+local combatLogDockFix
+local combatLogDockFixing
+
 local function CombatLogTab()
 	return _G.ChatFrame2Tab
 end
@@ -212,12 +279,18 @@ local function HideCombatLogTab()
 	local tab = CombatLogTab()
 	if not frame or not tab then return end
 	if not frame.isDocked then return end
+	if not combatLogTabHeight and tab.GetHeight then
+		local h = tab:GetHeight()
+		if h and h > 1 then combatLogTabHeight = h end
+	end
 	if tab.EnableMouse then tab:EnableMouse(false) end
 	if tab.SetText then tab:SetText(" ") end
 	if tab.SetScale then tab:SetScale(0.01) end
 	if tab.SetWidth then tab:SetWidth(0.01) end
 	if tab.SetHeight then tab:SetHeight(0.01) end
 	combatLogTabHiddenByUs = true
+	combatLogRestored = nil
+	if combatLogDockFix then combatLogDockFix:Hide() end
 end
 
 local function RestoreCombatLogTab()
@@ -225,15 +298,47 @@ local function RestoreCombatLogTab()
 	local tab = CombatLogTab()
 	if tab then
 		if tab.SetScale then tab:SetScale(1) end
+		if tab.SetHeight then tab:SetHeight(combatLogTabHeight or 32) end
 		if tab.EnableMouse then tab:EnableMouse(true) end
 		if tab.Show then tab:Show() end
 	end
 	local name = _G.COMBAT_LOG or "Combat Log"
 	if frame and type(FCF_SetWindowName) == "function" then
-		pcall(FCF_SetWindowName, frame, name)
+		pcall(FCF_SetWindowName, frame, name, 1)
 	elseif tab and tab.SetText then
 		tab:SetText(name)
 	end
+	if tab and type(PanelTemplates_TabResize) == "function" then
+		pcall(PanelTemplates_TabResize, tab, tab.sizePadding or 0)
+	end
+end
+
+local function DockCombatLogTab()
+	if combatLogDockFixing then return end
+	combatLogDockFixing = true
+	RestoreCombatLogTab()
+	local frame = _G.ChatFrame2
+	if frame and frame.isDocked and type(FCF_DockUpdate) == "function" then
+		pcall(FCF_DockUpdate)
+	end
+	combatLogDockFixing = nil
+	combatLogTabHiddenByUs = nil
+	combatLogRestored = true
+end
+
+local function QueueCombatLogDockFix()
+	if CombatLogWantedHidden() then return end
+	if not combatLogDockFix then
+		combatLogDockFix = CreateFrame("Frame")
+		combatLogDockFix:Hide()
+		combatLogDockFix:SetScript("OnUpdate", function(self, elapsed)
+			if not elapsed or elapsed <= 0 then return end
+			self:Hide()
+			if CombatLogWantedHidden() then return end
+			DockCombatLogTab()
+		end)
+	end
+	combatLogDockFix:Show()
 end
 
 local function RestoreCombatLog()
@@ -253,9 +358,8 @@ local function RestoreCombatLog()
 	if type(ChatFrame_ActivateCombatMessages) == "function" and (type(list) ~= "table" or not list[1]) then
 		pcall(ChatFrame_ActivateCombatMessages, frame)
 	end
-	if type(FCF_DockUpdate) == "function" then
-		pcall(FCF_DockUpdate)
-	end
+	DockCombatLogTab()
+	QueueCombatLogDockFix()
 	if type(Blizzard_CombatLog_Update_QuickButtons) == "function" then
 		pcall(Blizzard_CombatLog_Update_QuickButtons)
 	end
@@ -270,15 +374,11 @@ local function ApplyCombatLogTab(forceShow)
 	end
 	if CombatLogClosed() then
 		RestoreCombatLog()
-		combatLogTabHiddenByUs = nil
 		return
 	end
-	if combatLogTabHiddenByUs then
-		RestoreCombatLogTab()
-		if type(FCF_DockUpdate) == "function" then
-			pcall(FCF_DockUpdate)
-		end
-		combatLogTabHiddenByUs = nil
+	if combatLogTabHiddenByUs or combatLogRestored then
+		DockCombatLogTab()
+		QueueCombatLogDockFix()
 	end
 end
 
@@ -287,8 +387,14 @@ local function EnsureCombatLogHooks()
 	combatLogHooks = true
 	if type(hooksecurefunc) == "function" then
 		hooksecurefunc("FCF_SetTabPosition", function(chatFrame)
-			if chatFrame == _G.ChatFrame2 and CombatLogWantedHidden() and not CombatLogClosed() then
-				HideCombatLogTab()
+			if chatFrame ~= _G.ChatFrame2 or combatLogDockFixing then return end
+			if CombatLogWantedHidden() then
+				if not CombatLogClosed() then HideCombatLogTab() end
+				return
+			end
+			-- Blizzard parks the docked combat log tab at x=0; put it back.
+			if chatFrame.isDocked and (combatLogTabHiddenByUs or combatLogRestored) then
+				QueueCombatLogDockFix()
 			end
 		end)
 	end
@@ -562,7 +668,7 @@ end
 
 function M:Disable()
 	ApplyCombatLogTab(true)
-	ApplyChatButtons()
+	ApplyChatButtons(true)
 	ApplyFontSizes()
 	ApplyChatLayout()
 	if appliedMaxLines == 4096 then
@@ -577,7 +683,10 @@ function M.RegisterEvents(plug)
 		if ES.IsRunning() then M:Apply() end
 	end)
 	plug:RegisterEvent("UPDATE_CHAT_WINDOWS", function()
-		if ES.IsRunning() then ApplyCombatLogTab() end
+		if ES.IsRunning() then
+			ApplyCombatLogTab()
+			ApplyChatButtons()
+		end
 	end)
 end
 
