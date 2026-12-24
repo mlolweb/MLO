@@ -85,6 +85,8 @@ Hides gold, boost and recruiting spam, duplicate lines, chosen languages and pla
   <a href="https://github.com/user-attachments/assets/3acd4be4-5a94-41b7-8d40-01356499f429" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/cf06a023-ab51-40a9-9582-0977207ceadd" width="260" alt="Chat Filter 5"></a>
 </p>
 
+_The "Languages" image is not showing all languages available._
+
 ***
 
 ## Extra Settings
