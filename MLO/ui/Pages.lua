@@ -37,10 +37,28 @@ local function FeatureListLabel()
 	return table.concat(lines, "\n\n")
 end
 
-local AboutTab = {
-	{ type = "header", label = "Current features developed" },
-	{ type = "description", label = FeatureListLabel, fontSize = 13, topPadding = 4 },
-	{
+local function AboutTab()
+	local tab = {}
+	if ns.VersionSync and ns.VersionSync.HasNewFeature and ns.VersionSync.HasNewFeature() then
+		tab[#tab + 1] = { type = "description", label = "New feature available", fontSize = 13, topPadding = 4 }
+		tab[#tab + 1] = {
+			type = "execute",
+			label = "Download",
+			func = function()
+				if ns.Widgets and ns.Widgets.ShowUrlPopup then
+					local url = CURSEFORGE_URL
+					if ns.VersionSync.GetDownloadUrl then
+						local fromSync = ns.VersionSync.GetDownloadUrl()
+						if type(fromSync) == "string" and fromSync ~= "" then url = fromSync end
+					end
+					ns.Widgets.ShowUrlPopup("Download", "Download the latest MLO from CurseForge.", url)
+				end
+			end,
+		}
+	end
+	tab[#tab + 1] = { type = "header", label = "Current features developed" }
+	tab[#tab + 1] = { type = "description", label = FeatureListLabel, fontSize = 13, topPadding = 4 }
+	tab[#tab + 1] = {
 		type = "linktext",
 		fontSize = 13,
 		topPadding = 22,
@@ -56,8 +74,8 @@ local AboutTab = {
 				)
 			end
 		end,
-	},
-	{
+	}
+	tab[#tab + 1] = {
 		type = "linktext",
 		fontSize = 13,
 		topPadding = 12,
@@ -73,8 +91,9 @@ local AboutTab = {
 				)
 			end
 		end,
-	},
-}
+	}
+	return tab
+end
 
 local AppearanceTab = {
 	{ type = "color", label = "Accent colour", desc = "Highlight colour used across the MLO window.",

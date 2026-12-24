@@ -85,6 +85,16 @@ local catalog = {
 			"defaultNameplatesThreat",
 		},
 	},
+	{
+		id = "platebuffs",
+		addon = "MLO_PlateBuffs",
+		name = "PlateBuffs",
+		category = "Interface",
+		desc = "Show buffs and debuffs on nameplates.",
+		icon = "Interface\\Icons\\Spell_Holy_MagicalSentry",
+		defaultEnabled = false,
+		conflicts = { "PlateBuffs" },
+	},
 }
 
 local byId = {}

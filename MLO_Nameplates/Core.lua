@@ -209,6 +209,7 @@ local function Layout(plate, st, off)
 	local lift = off > 0 and off or 0
 	local want = (lift > 0 and db and db.clickArea) and CLICK_PAD or 0
 	local dh = SyncSize(plate, st, want)
+	plate.NameplateTopPad = dh or 0   -- extra click height above the visible plate
 	local lifted = Lift(plate, st, lift)
 	st.mode, st.lift, st.dh = lifted, lift, dh
 	local shift = lifted and 0 or off

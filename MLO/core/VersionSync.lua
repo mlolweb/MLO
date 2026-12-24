@@ -25,6 +25,7 @@ local WIRE = {
 	{ id = 5, key = "fasterkeypress" },
 	{ id = 6, key = "interruptbar" },
 	{ id = 7, key = "nameplates" },
+	{ id = 8, key = "platebuffs" },
 }
 
 local idToKey = {}
@@ -45,6 +46,8 @@ local lastAnnounceAt = 0
 local pendingAnnounce = false
 local replyAt = nil
 local remoteNewer = {}
+local unknownIds = {}
+local newFeature = false
 local seenPayload = {}
 local announceOnJoin = true
 local joining = false
@@ -74,6 +77,10 @@ function VS.GetRemoteVersion(id)
 	local key = featureKey(id)
 	if not key then return nil end
 	return remoteNewer[key]
+end
+
+function VS.HasNewFeature()
+	return newFeature and true or false
 end
 
 local function stripEscapes(text)
@@ -268,8 +275,16 @@ function VS.Ingest(msg, sender)
 	local changed = false
 	local i
 	for i = 1, #list do
-		local key = idToKey[list[i][1]]
-		if key and consider(key, list[i][2]) then
+		local id = list[i][1]
+		local key = idToKey[id]
+		if key then
+			if consider(key, list[i][2]) then
+				changed = true
+			end
+		elseif not unknownIds[id] then
+			-- A wire id this build does not know means a newer MLO added a feature.
+			unknownIds[id] = list[i][2]
+			newFeature = true
 			changed = true
 		end
 	end

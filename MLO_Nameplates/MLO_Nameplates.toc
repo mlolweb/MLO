@@ -2,7 +2,7 @@
 ## Title: MLO |cff69ccf0Nameplates|r
 ## Notes: Nameplate camera offset for MLO (LoadOnDemand).
 ## Author: Sorcher @ Icecrown
-## Version: 1.0
+## Version: 1.1
 ## Dependencies: MLO
 ## LoadOnDemand: 1
 ## X-Category: Utility

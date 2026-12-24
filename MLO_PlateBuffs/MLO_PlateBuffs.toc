@@ -1,0 +1,21 @@
+## Interface: 30300
+## Title: MLO |cff69ccf0PlateBuffs|r
+## Notes: Nameplate buffs and debuffs for MLO (LoadOnDemand).
+## Author: Sorcher @ Icecrown
+## Version: 1.0
+## Dependencies: MLO
+## LoadOnDemand: 1
+## OptionalDeps: LibSharedMedia-3.0, Masque
+## X-Category: Utility
+
+libs\LibSharedMedia-3.0\LibSharedMedia-3.0.lua
+libs\LibNameplates-1.0\LibNameplates-1.0.lua
+spellData.lua
+spellList.lua
+Defaults.lua
+core.lua
+frames.lua
+Schema.lua
+Spells.lua
+combatlog.lua
+MLO_platebuffs.lua

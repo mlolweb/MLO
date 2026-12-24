@@ -300,6 +300,10 @@ end
 
 function R.RefreshVersion()
 	if not current or not header then return end
+	if current.id == "__general" then
+		R.Rerender()
+		return
+	end
 	R.UpdateHeader()
 	R.Layout()
 end

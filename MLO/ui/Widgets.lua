@@ -974,6 +974,9 @@ function W.CreateTabBar(parent)
 	function bar:SetTabs(list, activeId)
 		for _, t in ipairs(self.tabs) do t:Hide() end
 		local x = 0
+		local padL, extra, gap = 8, 16, 4
+		local labels = {}
+		local total = 0
 		for i, info in ipairs(list or {}) do
 			local t = self.tabs[i]
 			if not t then
@@ -981,11 +984,8 @@ function W.CreateTabBar(parent)
 				t:SetHeight(26)
 				t.label = T.Text(t, 12, C.dim)
 				t.label:SetWordWrap(false)
-				t.label:SetPoint("LEFT", 8, 1)
 				t.uline = T.Tex(t, "ARTWORK")
 				t.uline:SetHeight(2)
-				t.uline:SetPoint("BOTTOMLEFT", 4, 0)
-				t.uline:SetPoint("BOTTOMRIGHT", -4, 0)
 				t.uline:Hide()
 				T.OnAccent(t, function(self, r, g, b) self.uline:SetVertexColor(r, g, b, 1) end)
 				t:SetScript("OnClick", function(self)
@@ -1000,14 +1000,30 @@ function W.CreateTabBar(parent)
 				end)
 				self.tabs[i] = t
 			end
+			labels[i] = tostring(info.label or info.id)
+			t.label:SetText(labels[i])
+			total = total + max((t.label:GetStringWidth() or 40) + extra, 36)
+			if i > 1 then total = total + gap end
+		end
+		local parent = self:GetParent()
+		local avail = parent and parent.GetWidth and parent:GetWidth() or 0
+		if avail > 40 and total > (avail - 18) then
+			padL, extra, gap = 4, 10, 2
+		end
+		for i, info in ipairs(list or {}) do
+			local t = self.tabs[i]
 			t.id = info.id
-			t.label:SetText(tostring(info.label or info.id))
-			local tw = (t.label:GetStringWidth() or 40) + 16
+			t.label:ClearAllPoints()
+			t.label:SetPoint("LEFT", padL, 1)
+			t.uline:ClearAllPoints()
+			t.uline:SetPoint("BOTTOMLEFT", padL - 4, 0)
+			t.uline:SetPoint("BOTTOMRIGHT", -(padL - 4), 0)
+			local tw = (t.label:GetStringWidth() or 40) + extra
 			t:SetWidth(max(tw, 36))
 			t:ClearAllPoints()
 			t:SetPoint("TOPLEFT", self, "TOPLEFT", x, 0)
 			t:Show()
-			x = x + t:GetWidth() + 4
+			x = x + t:GetWidth() + gap
 		end
 		self:SetWidth(max(x, 1))
 		local pick = activeId
