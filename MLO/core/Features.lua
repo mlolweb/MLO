@@ -93,7 +93,22 @@ local catalog = {
 		desc = "Show buffs and debuffs on nameplates.",
 		icon = "Interface\\Icons\\Spell_Holy_MagicalSentry",
 		defaultEnabled = false,
-		conflicts = { "PlateBuffs" },
+		conflicts = {
+			"PlateBuffs",
+			"flyPlateBuffs",
+			"NovaPlates",
+			"Kui_Nameplates_Auras",
+			"TidyPlates",
+			"TidyPlates_Neon",
+			"TidyPlates_Grey",
+			"TidyPlates_Quatre",
+			"TidyPlates_Graphite",
+			"TidyPlates_ThreatPlates",
+			"FruitPlates",
+			"NotPlater",
+			"NotPlater-3.3.5",
+			"Plater",
+		},
 	},
 }
 
