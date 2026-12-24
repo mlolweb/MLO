@@ -137,6 +137,31 @@ Blizzard plates drift and scale badly between a close camera and a far one. This
 
 ***
 
+## PlateBuffs
+
+**Buffs and debuffs on nameplates, with filters you can actually set.**
+
+Inspired by PlateBuffs, then rebuilt inside MLO. Aura icons sit on the plate so you can see buffs and debuffs without targeting. Filters decide whose plates show them, and a spell list lets you keep the important auras and hide the rest.
+
+* Buffs and debuffs each have their own show rule: all, yours plus the spell list, spell list only, yours only, or none. Interrupts can show as simulated debuffs.
+* Players or NPCs, and friendly, neutral or hostile plates. Target-only and combat-only modes keep crowded fights readable.
+* Icon size, borders, duration text, swipe, blink and fade. Your own spells can be a little larger.
+* Anchor, offset, icons per row and max rows, with a test mode while you set the layout.
+* A spell list: add a spell by name or ID, set its icon size, and choose Always, Mine only, Never, Only Friend, or Only Enemy.
+
+
+
+<p>
+  <img src="https://github.com/user-attachments/assets/596877c0-c1a6-43c3-b35e-445509f95b65" width="1042" alt="PlateBuffs">
+</p>
+<p>
+  <a href="https://github.com/user-attachments/assets/f27963e7-d437-4258-8581-bf8924d80eba" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/293d19fa-6912-4cb0-a414-05fb06b13707" width="260" alt="PlateBuffs 2"></a>
+  <a href="https://github.com/user-attachments/assets/1ebdec08-a30e-4937-b9ed-a6437f6fd6ed" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/aa19b8b7-fa30-4b83-87dd-72a05769c918" width="260" alt="PlateBuffs 3"></a>
+  <a href="https://github.com/user-attachments/assets/87fc0d64-d5a8-44d6-92f6-0e0c552f0aae" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/a7cc8699-075f-4d29-b90e-607e729d6fe2" width="260" alt="PlateBuffs 4"></a>
+</p>
+
+***
+
 ## Faster Key Press
 
 **Your key bindings fire when you press the key, not when you release it.**
@@ -198,6 +223,6 @@ If another addon already does that job, MLO detects the conflict and asks you to
 | `/mlo disable <feature>` | Disable a feature (reload to apply) |
 | `/mlo version` | Show the version |
 
-Feature ids: `chatfilter`, `extrasettings`, `icdtracker`, `fasterkeypress`, `interruptbar`, `nameplates`.
+Feature ids: `chatfilter`, `extrasettings`, `icdtracker`, `fasterkeypress`, `interruptbar`, `nameplates`, `platebuffs`.
 
 Created by Sorcher @ Icecrown.
