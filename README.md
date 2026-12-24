@@ -30,8 +30,9 @@ One window for the feature list, profiles and the minimap button. Turn a feature
 
 
 <p>
-  <img src="https://github.com/user-attachments/assets/e446260e-b871-41d0-86bd-9f996559016f" width="1042" alt="MLO hub">
+  <img width="849" height="557" alt="MLO hub" src="https://github.com/user-attachments/assets/dcd9f563-8bf1-40f3-bec5-937b23e44f72" />
 </p>
+
 
 ***
 
