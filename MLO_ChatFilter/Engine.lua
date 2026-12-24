@@ -517,10 +517,10 @@ end
 -- Russian: count real Cyrillic letters (UTF-8 U+0400–04FF). Need enough
 -- letters that a single pasted glyph cannot false-trigger.
 --
--- Latin / French / Bulgarian / Hungarian / Lithuanian / Iranian: share the Latin
--- alphabet with English. A message matches only when it contains two or more
--- distinct lexicon words, so one casual word ("hola", "bonjour", "szia",
--- "labas", "salam") is kept.
+-- Latin / French / Bulgarian / Hungarian / Lithuanian / Iranian / Turkish: share
+-- the Latin alphabet with English. A message matches only when it contains two
+-- or more distinct lexicon words, so one casual word ("hola", "bonjour", "szia",
+-- "labas", "salam", "merhaba") is kept.
 ---------------------------------------------------------------------------
 local RU_MIN_LETTERS = 3
 local RU_MIN_RATIO = 0.35 -- of letters that are Cyrillic, when mixed
@@ -605,7 +605,7 @@ local function FoldLatAm(s)
 		}
 		return map[b2] or " "
 	end)
-	-- Latin Extended-A (C4): Lithuanian ąčęėį
+	-- Latin Extended-A (C4): Lithuanian ąčęėį, Turkish ğğıİ
 	s = gsub(s, "\196[\128-\191]", function(ch)
 		local b2 = string.byte(ch, 2)
 		local map = {
@@ -613,15 +613,18 @@ local function FoldLatAm(s)
 			[0x8D] = "c", [0x8C] = "c", -- čČ
 			[0x99] = "e", [0x98] = "e", -- ęĘ
 			[0x97] = "e", [0x96] = "e", -- ėĖ
+			[0x9F] = "g", [0x9E] = "g", -- ğĞ (Turkish)
 			[0xAF] = "i", [0xAE] = "i", -- įĮ
+			[0xB1] = "i", [0xB0] = "i", -- ıİ (Turkish)
 		}
 		return map[b2] or " "
 	end)
-	-- Latin Extended-A (C5): Hungarian őű, Lithuanian šųūž
+	-- Latin Extended-A (C5): Hungarian őű, Lithuanian šųūž, Turkish ş
 	s = gsub(s, "\197[\128-\191]", function(ch)
 		local b2 = string.byte(ch, 2)
 		local map = {
 			[0x91] = "o", [0x90] = "o", -- őŐ
+			[0x9F] = "s", [0x9E] = "s", -- şŞ (Turkish)
 			[0xB1] = "u", [0xB0] = "u", -- űŰ
 			[0xA1] = "s", [0xA0] = "s", -- šŠ
 			[0xB3] = "u", [0xB2] = "u", -- ųŲ
@@ -638,69 +641,108 @@ end
 -- 3 = very strong ES/PT chat, 2 = strong, 1 = supportive (needs company).
 local LATAM_WEIGHT = {
 	hola = 3, buenas = 2, saluda = 2, saludos = 2, amistad = 2,
-	busco = 3, buscando = 3, necesito = 3, alguien = 3, alguein = 3, alguin = 3, quien = 2,
-	donde = 2, cuando = 2, tambien = 2, gracias = 3, porfa = 3, porfis = 2,
+	busco = 3, buscando = 3, necesito = 3, necesitamos = 3, alguien = 3, alguein = 3, alguin = 3, quien = 2,
+	donde = 2, cuando = 2, tambien = 2, gracias = 3, porfa = 3, porfis = 2, porfavor = 2,
 	favor = 1, ayuda = 2, rapido = 1, urgente = 1,
-	tengo = 2, vendo = 2, vende = 2, compro = 2, compra = 1,
-	quiero = 3, kiero = 3, nuevo = 2, nueva = 2, oro = 2, poco = 2, poquito = 2,
-	dona = 2, donar = 2, doname = 3, montura = 3, monturas = 3,
-	maestro = 2, hermana = 2, hermano = 2, hermandad = 3,
-	grupo = 2, nivel = 1, guilde = 2, guilda = 2, recluta = 3, reclutando = 3,
-	reclutamos = 3, reclutan = 3, recluto = 2,
+	tengo = 2, tenemos = 2, vendo = 2, vende = 2, vendemos = 2, compro = 2, compramos = 2, compra = 1,
+	quiero = 3, kiero = 3, queremos = 3, nuevo = 2, nueva = 2, oro = 2, poco = 2, poquito = 2,
+	dona = 2, donar = 2, doname = 3, donacion = 2, montura = 3, monturas = 3,
+	maestro = 2, hermana = 2, hermano = 2, hermanos = 2, hermandad = 3,
+	grupo = 2, nivel = 1, equipo = 2, guilde = 2, guilda = 2, recluta = 3, reclutando = 3,
+	reclutamos = 3, reclutan = 3, recluto = 2, reclutamiento = 3,
 	buscamos = 3, buscan = 2, busca = 2,
 	jugador = 3, jugadores = 3, jugadora = 3, jugadoras = 3,
 	nuestros = 2, nuestras = 2, nuestro = 1, nuestra = 1,
-	horario = 3, horarios = 3,
+	horario = 3, horarios = 3, manana = 1, noche = 1,
 	espana = 3, espanola = 3, espanoles = 3, espanolas = 3,
 	activos = 2, activo = 2, activas = 2, activa = 1,
 	comprometidos = 3, comprometido = 3, comprometidas = 3, comprometida = 3,
-	ganas = 2,
-	progresar = 3, progreso = 2, progresando = 2,
+	ganas = 2, interesados = 2, interesado = 2,
+	progresar = 3, progreso = 2, progresando = 2, progresamos = 2, progresion = 2,
+	bienvenidos = 3, bienvenido = 2, bienvenidas = 3, bienvenida = 2,
+	unete = 3, unirse = 2, unanse = 2, invitamos = 2,
+	comunidad = 2, miembros = 2, miembro = 2,
+	experiencia = 2, experimentados = 2, experimentado = 2,
+	somos = 2, estamos = 2, pueden = 1, podemos = 2,
+	escribeme = 2, escribenos = 2, contactame = 2, mensaje = 2,
 	tanke = 2, tanque = 2, sanador = 2, sanadores = 2, dpsero = 2, dpsera = 2,
 	hardmode = 1, hermode = 1, -- often paired with ES words on Icecrown
+	novatos = 2, novato = 2, serios = 2, serio = 1,
 	-- Portuguese (recruitment spam often uses BR slang: pra, recrutando)
 	procuro = 3, obrigado = 3, obrigada = 3, alguem = 3, voces = 2, voce = 2,
-	quero = 2, tenho = 2, preciso = 3, aqui = 1, agora = 1,
+	jogador = 3, jogadores = 3,
+	quero = 2, queremos = 3, tenho = 2, temos = 2, preciso = 3, aqui = 1, agora = 1,
 	recrutando = 3, recrutamos = 3, recrutamento = 3, recuta = 2,
 	procuramos = 3, procurando = 3, precisamos = 3,
 	maior = 2, maiores = 2, melhor = 3, melhores = 3,
 	nossa = 2, nosso = 2, nossos = 2, nossas = 2,
 	prontos = 2, pronto = 2, prontas = 2, pronta = 2,
-	evoluir = 3, evoluindo = 3, evolucao = 2,
-	pra = 2, venha = 2, venham = 2, junte = 2, juntar = 2,
+	evoluir = 3, evoluindo = 3, evolucao = 2, progredir = 2,
+	pra = 2, venha = 2, venham = 2, junte = 2, juntar = 2, juntos = 2,
 	interessados = 3, interessado = 2, desejamos = 2, segundo = 1,
+	bemvindo = 3, bemvindos = 3, bemvinda = 2, bemvindas = 3,
+	galera = 3, pessoal = 2, comunidade = 2, membros = 2, membro = 2,
+	vagas = 3, vaga = 2, chama = 2, chamar = 2, mensagem = 2,
+	estamos = 2, somos = 2, tambem = 2, amanha = 1, hoje = 1,
+	irmaos = 2, irmao = 2, irmandade = 3, amizade = 2, familia = 1,
+	informacoes = 2, informacao = 2, participar = 2, participe = 2,
+	ativos = 2, ativo = 2, valeu = 2, pfv = 2, bora = 2,
 	-- Common Icecrown LatAm LFG / guild spam stems
-	latam = 2, latina = 2, latino = 2, espanol = 3, spanish = 1,
-	brasileiro = 3, brasil = 2, argentina = 2, mexico = 1, chile = 1,
+	latam = 2, latina = 2, latino = 2, latinos = 2, espanol = 3, spanish = 1,
+	brasileiro = 3, brasileira = 3, brasil = 2, argentina = 2, mexico = 1, chile = 1,
+	colombia = 2, peru = 1, venezuela = 2, uruguay = 1,
 }
 
 -- Bulgarian recruitment spam on Icecrown is usually Latin transliteration, not Cyrillic.
 local BG_WEIGHT = {
-	bulgarski = 3, balgarski = 3,
-	tursi = 3, tursim = 3, tarsi = 3, tarsim = 3, tyrsi = 3,
+	bulgarski = 3, balgarski = 3, bulgariya = 3, bulgaria = 2, bulgari = 2,
+	tursi = 3, tursim = 3, tarsi = 3, tarsim = 3, tyrsi = 3, tursyat = 3,
 	igrachi = 3, igracha = 3, igrach = 3, igraem = 3, igraeme = 3,
 	poznanie = 3, poznaniya = 3, poznaniyata = 3,
 	svoite = 2, geroi = 3, geroite = 3,
 	raidove = 3, raidovete = 3, reidove = 3,
-	aktivni = 2, aktiven = 2, opit = 2, opitni = 3,
-	nabor = 3, nabira = 3, nabirame = 3,
+	aktivni = 2, aktiven = 2, aktivna = 2, opit = 2, opitni = 3,
+	nabor = 3, nabira = 3, nabirame = 3, nabirat = 3,
 	seriozni = 3, seriozen = 3, seriozna = 3,
-	vsichki = 2, vsichkite = 2, napredak = 2,
+	vsichki = 2, vsichkite = 2, napredak = 2, napredyk = 2,
+	gildiya = 3, gildiyata = 3, gildii = 2,
+	obshtnost = 3, obshtnostta = 3, otbor = 2, otborat = 2,
+	chlenove = 3, chlen = 2, chlenovete = 3,
+	priemame = 3, priemat = 2, priema = 2,
+	pokanvame = 3, pokana = 2,
+	novi = 2, novite = 2, nov = 1, nova = 1,
+	iskame = 3, iskam = 2, iskate = 2,
+	imame = 2, tryabva = 2, trqbva = 2, mozhe = 2, moje = 2,
+	pishete = 2, napishete = 2, pishi = 2,
+	vecher = 2, vecherta = 2, sedmica = 2, sedmichno = 2,
+	progres = 2, progresirame = 3, razvitie = 2,
+	priyatelska = 3, priqtelni = 2, organizirani = 2, redovni = 2,
+	blagodarya = 2, molya = 2, moli = 1,
+	zdraveyte = 1, zdrasti = 1,
 }
 
 -- French recruitment spam. Skip short function words and one-off greetings.
 local FR_WEIGHT = {
-	recrute = 3, recrutons = 3, recrutement = 3, recruter = 3,
+	recrute = 3, recrutons = 3, recrutement = 3, recruter = 3, recrutant = 3,
 	joueurs = 3, joueur = 2, joueuses = 3, joueuse = 2,
-	cherchons = 3, cherchent = 3,
+	cherchons = 3, cherchent = 3, cherche = 2, recherchons = 3, recherche = 2, rechercher = 2,
 	bienvenus = 3, bienvenues = 3, bienvenue = 2,
 	ambiance = 3, serieux = 3, serieuse = 3, serieuses = 3,
-	semaine = 2, semaines = 2,
+	semaine = 2, semaines = 2, horaires = 2, soiree = 2, soirs = 1,
 	objectif = 3, objectifs = 3,
 	progresser = 3, progression = 2,
 	ensemble = 2,
-	francais = 3, francaise = 3, francaises = 3,
-	guilde = 2,
+	francais = 3, francaise = 3, francaises = 3, francophones = 3, francophone = 3,
+	guilde = 2, guildes = 2,
+	membres = 2, membre = 2, communaute = 3,
+	rejoindre = 3, rejoignez = 3, rejoins = 2,
+	besoin = 2, avons = 1, sommes = 2,
+	soigneurs = 2, soigneur = 2, niveau = 2,
+	actifs = 2, actif = 2, experimentes = 2, experimente = 2,
+	contactez = 2, contacter = 2, chuchote = 2, chuchoter = 2,
+	ecrivez = 2, ecrire = 2, renseignements = 2, renseignement = 2,
+	merci = 2, serveur = 2,
+	bonjour = 1, salut = 1, coucou = 1,
 }
 
 -- Hungarian recruitment spam (Global / Trade). Skip one-off greetings ("szia").
@@ -718,7 +760,7 @@ local HU_WEIGHT = {
 	epitese = 3, epiteni = 3, epites = 3, epitunk = 3,
 	tovabbi = 2, tovabbra = 2,
 	infokert = 2, infoert = 2, infot = 1,
-	keresunk = 3, keressuk = 3, keresunk = 3,
+	keresunk = 3, keressuk = 3,
 	jatekos = 3, jatekosokat = 3, jatekosok = 3,
 	csatlakozz = 3, csatlakozni = 3, csatlakoznal = 3, csatlakozzatok = 3,
 	jelentkezz = 3, jelentkezni = 3, jelentkezes = 3,
@@ -731,6 +773,19 @@ local HU_WEIGHT = {
 	guildunk = 2, guildbe = 2, guildunkbe = 2,
 	raidelunk = 2, raidek = 2, raidunk = 2,
 	lenni = 1, akkor = 1,
+	toborzunk = 3, toborzas = 3, toboroz = 2,
+	keressetek = 2, erdekel = 2, erdekelne = 2,
+	aktiv = 2, aktivak = 2, tapasztalt = 2,
+	komoly = 2, komolyan = 2,
+	heti = 2, hetente = 2,
+	jatszunk = 2, jatszani = 2,
+	szerver = 2, ujonc = 2, ujoncok = 2,
+	koszi = 2, koszonom = 2, kerlek = 2,
+	uzenj = 2, uzenjetek = 2, uzenet = 2,
+	vagyunk = 2, vagyok = 1, leszunk = 2,
+	mindenki = 2, mindenkit = 2,
+	fejlodni = 2, fejlodes = 2,
+	sziasztok = 1,
 	szia = 1,
 }
 
@@ -749,9 +804,22 @@ local LT_WEIGHT = {
 	raidui = 2, raidams = 2,
 	progressui = 2, progressas = 1,
 	sveiki = 1, labas = 1,
-	norintys = 2, norincius = 2,
-	rasome = 2, rasykite = 2,
+	norintys = 2, norincius = 2, norime = 2, noriu = 2,
+	rasome = 2, rasykite = 2, parasykite = 2,
 	whisperiu = 2, whisperinkite = 2,
+	ieskau = 3,
+	reikia = 2, reikalingi = 3, reikalingas = 2,
+	musu = 2, esame = 2, turime = 2, galite = 2,
+	komanda = 2, komandos = 2, bendruomene = 3,
+	zaidziame = 2, zaisti = 2, zaidimas = 2,
+	patirtis = 2, patirties = 2, patirtimi = 2,
+	informacija = 2, informacijai = 2,
+	laukiame = 3, susisiekite = 2,
+	draugiski = 2, draugiska = 2, bendruomenes = 2,
+	tikslas = 2, kartu = 2, daugiau = 1,
+	reidas = 2, reidai = 2, reidu = 2,
+	aciu = 2, prasau = 2, prasome = 2,
+	vakarais = 2, vakaras = 1,
 }
 
 -- Iranian / Farsi recruitment spam in Latin script (Finglish). Skip "salam".
@@ -770,9 +838,71 @@ local IR_WEIGHT = {
 	lotfan = 2, mamnoon = 2, tashakor = 2,
 	niaz = 2, niazmand = 2,
 	darim = 2, hastim = 2, hastam = 1,
-	dustan = 2, doostan = 2,
+	dustan = 2, doostan = 2, doost = 2,
 	begid = 2, begu = 1, begoo = 1,
+	ozv = 3, aza = 2, azaye = 3,
+	jadid = 3, jadida = 2,
+	tajrobe = 3, tajrobi = 2, tajrobeh = 2,
+	pishraft = 3, faal = 2,
+	guildamun = 2, guildemon = 2, guildemun = 2,
+	inja = 2, alan = 1, emruz = 2, farda = 2,
+	hafte = 2, haftei = 2,
+	befrestid = 2, befrestin = 2, benevisid = 2, beporsid = 2,
+	mikone = 2, mikonam = 2, mikonan = 2, daram = 2, dare = 1,
+	lazem = 2, lazim = 2, lazeme = 2,
+	khahesh = 2, bebakhshid = 2,
+	iraniha = 3, iraniyan = 3, farsizaban = 3, zaban = 2,
+	khubi = 1, chetori = 2,
 	salam = 1,
+}
+
+-- Turkish recruitment spam (often written without diacritics: ariyor, icin).
+-- Skip one-off greetings ("merhaba", "selam").
+local TR_WEIGHT = {
+	klanimiz = 3, klanimizdan = 3, klanimiza = 3,
+	birlikte = 3,
+	ilerleyecek = 3, ilerliyoruz = 3, ilerlemek = 2, ilerleyen = 2,
+	uyelerini = 3, uyeler = 3, uyeleri = 3, uyemiz = 2, uyelerimiz = 3,
+	ariyor = 3, ariyoruz = 3, ariyorum = 2, araniyor = 3,
+	saygili = 3, saygi = 2,
+	oyundan = 3,
+	keyif = 3,
+	oyunculari = 3, oyuncu = 3, oyuncular = 3, oyuncularimizi = 3,
+	aramizda = 3, aramiza = 2,
+	gormekten = 3,
+	mutluluk = 3,
+	duyariz = 3,
+	adimizin = 3, adimiz = 2,
+	aksine = 3,
+	dramadan = 3,
+	eglenceli = 3, eglence = 2,
+	duzenli = 3,
+	topluluguz = 3, topluluk = 3, toplulugumuz = 3,
+	katilmak = 3, katilin = 3, katiliniz = 3, katil = 2,
+	bilgi = 2,
+	icin = 2,
+	turkce = 3, turkiye = 3, turkler = 3, turk = 2,
+	guildimiz = 2, guildimizde = 2,
+	lonca = 3, loncamiz = 3, loncamiza = 3, loncamizda = 3,
+	bekliyoruz = 3, bekleriz = 2,
+	yaziniz = 2, yazin = 2,
+	yeni = 2, aktif = 2, tecrube = 2, tecrubeli = 3, deneyimli = 2, deneyim = 2,
+	istiyoruz = 3, istiyorum = 2, istiyor = 2,
+	aramaktayiz = 3, aramaktadir = 3,
+	basvuru = 2, basvurun = 3, basvur = 2,
+	detay = 2, detaylar = 2, detayli = 2,
+	iletisim = 2, ulasin = 2, mesaj = 2,
+	hosgeldiniz = 2, hosgeldin = 2,
+	beraber = 2, hepimiz = 2, herkes = 2, herkesi = 2,
+	arkadas = 2, arkadaslar = 2, arkadasca = 2,
+	kardes = 2, kardesler = 2, aile = 1,
+	samimi = 2, ortam = 2, ortamimiz = 2,
+	ilerleme = 2, gelisim = 2, gelismek = 2, gelisiyoruz = 3,
+	ciddi = 2, ciddiyet = 2, keyifli = 2,
+	hafta = 2, haftada = 2, haftalik = 2, aksam = 2, aksamlari = 2,
+	sunucu = 2, lutfen = 2, tesekkur = 2, tesekkurler = 2,
+	sosyal = 2, nasilsin = 2,
+	merhaba = 1, selam = 1,
 }
 
 local function WordListScore(folded, weights)
@@ -832,6 +962,10 @@ local function IsIranianText(msg)
 	return IsWordListText(msg, IR_WEIGHT)
 end
 
+local function IsTurkishText(msg)
+	return IsWordListText(msg, TR_WEIGHT)
+end
+
 local function IsLatinAmericaText(msg)
 	local raw = StripChatCodes(msg)
 	local cyr, latin = ScanScripts(raw)
@@ -883,8 +1017,9 @@ local function LanguageBlocked(event, msg, channelLine, channelName)
 	local hu = Cfg("langHungarian", false) and LanguageChannelEnabled("langHungarian", channelKey)
 	local lt = Cfg("langLithuanian", false) and LanguageChannelEnabled("langLithuanian", channelKey)
 	local ir = Cfg("langIranian", false) and LanguageChannelEnabled("langIranian", channelKey)
+	local tr = Cfg("langTurkish", false) and LanguageChannelEnabled("langTurkish", channelKey)
 	local la = Cfg("langLatin", false) and LanguageChannelEnabled("langLatin", channelKey)
-	if not (ru or bg or fr or hu or lt or ir or la) then return false end
+	if not (ru or bg or fr or hu or lt or ir or tr or la) then return false end
 
 	-- One strip, one script scan, one fold, shared by every enabled language.
 	local raw = StripChatCodes(msg)
@@ -897,7 +1032,7 @@ local function LanguageBlocked(event, msg, channelLine, channelName)
 	end
 
 	local folded
-	if bg or fr or hu or lt or ir or la then
+	if bg or fr or hu or lt or ir or tr or la then
 		folded = FoldLatAm(raw)
 	end
 	if bg and WordListHit(folded, BG_WEIGHT) then return true, "Bulgarian" end
@@ -905,6 +1040,7 @@ local function LanguageBlocked(event, msg, channelLine, channelName)
 	if hu and WordListHit(folded, HU_WEIGHT) then return true, "Hungarian" end
 	if lt and WordListHit(folded, LT_WEIGHT) then return true, "Lithuanian" end
 	if ir and WordListHit(folded, IR_WEIGHT) then return true, "Iranian" end
+	if tr and WordListHit(folded, TR_WEIGHT) then return true, "Turkish" end
 	if la then
 		local letters = (cyr or 0) + (latin or 0)
 		local mostlyCyr = (cyr or 0) >= RU_MIN_LETTERS and ((latin or 0) == 0 or (letters > 0 and (cyr / letters) >= RU_MIN_RATIO))
@@ -921,6 +1057,7 @@ CF.IsFrenchText = IsFrenchText
 CF.IsHungarianText = IsHungarianText
 CF.IsLithuanianText = IsLithuanianText
 CF.IsIranianText = IsIranianText
+CF.IsTurkishText = IsTurkishText
 CF.IsLatinAmericaText = IsLatinAmericaText
 CF.LanguageChannelKey = LanguageChannelKey
 

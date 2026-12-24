@@ -193,6 +193,7 @@ do
 	local hu = LangDefaults("langHungarian")
 	local lt = LangDefaults("langLithuanian")
 	local ir = LangDefaults("langIranian")
+	local tr = LangDefaults("langTurkish")
 	local la = LangDefaults("langLatin")
 	for k, v in pairs(ru) do CF.defaults[k] = v end
 	for k, v in pairs(bg) do CF.defaults[k] = v end
@@ -200,6 +201,7 @@ do
 	for k, v in pairs(hu) do CF.defaults[k] = v end
 	for k, v in pairs(lt) do CF.defaults[k] = v end
 	for k, v in pairs(ir) do CF.defaults[k] = v end
+	for k, v in pairs(tr) do CF.defaults[k] = v end
 	for k, v in pairs(la) do CF.defaults[k] = v end
 end
 
