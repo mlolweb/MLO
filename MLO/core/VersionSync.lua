@@ -15,6 +15,7 @@ local JOIN_RETRY = 1.5
 local CHECK_EVERY = 10
 local ANNOUNCE_COOLDOWN = 20
 local READY_WAIT = 2
+local MUTE_AFTER = 2
 local DOWNLOAD_URL = "https://www.curseforge.com/wow/addons/mlo"
 
 -- Stable wire IDs. Independent of sidebar / catalog order.
@@ -67,6 +68,7 @@ local enteredWorld = false
 local sawFrame = false
 local hiddenId = nil
 local rejoinWait = 0
+local muteUntil = 0
 
 local function featureKey(id)
 	if id == "__general" or id == "hub" then return "hub" end
@@ -419,6 +421,8 @@ local function requestAnnounce()
 end
 
 local function scheduleReply()
+	-- The ready or loading-screen ping already answers anyone who spoke first.
+	if pendingReady or pendingWorld then return end
 	local now = (type(GetTime) == "function" and GetTime()) or 0
 	if lastAnnounceAt <= 0 then
 		if not pendingAnnounce then requestAnnounce() end
@@ -596,15 +600,47 @@ local function namedChannel(name)
 	return nil
 end
 
--- City channels take the low numbers. Joining before them makes MLOv1 channel 1 or 2.
--- Wait until the world is up and one of those channels already has a number.
-local function joinAllowed()
-	if not worldOpen() then return false end
-	if rejoinWait > 0 then return false end
+local function addonChannelName(name)
+	if type(name) ~= "string" or name == "" then return false end
+	local low = string.lower(name)
+	return low == "mlov1" or low == "gsxv1"
+end
+
+local function otherChannelReady()
 	if namedChannel("General") or namedChannel("Trade") or namedChannel("LocalDefense") then
 		return true
 	end
+	if type(GetChannelList) ~= "function" then return false end
+	local list = { GetChannelList() }
+	local i = 1
+	while i <= #list do
+		local a = list[i]
+		local b = list[i + 1]
+		local id, name
+		if type(a) == "number" then
+			id = a
+			name = b
+			i = i + 2
+		else
+			name = a
+			i = i + 1
+		end
+		-- GSXv1 / MLOv1 do not count. Joining beside them would still take slot 1 or 2.
+		if type(name) == "string" and name ~= "" and not addonChannelName(name) then
+			if (type(id) == "number" and id > 0) or namedChannel(name) then
+				return true
+			end
+		end
+	end
 	return false
+end
+
+-- Joining before another numbered channel exists makes MLOv1 channel 1 or 2.
+-- City channels are the usual case. GetChannelList covers instances that have a channel.
+local function joinAllowed()
+	if not worldOpen() then return false end
+	if rejoinWait > 0 then return false end
+	return otherChannelReady()
 end
 
 local function restoreSay(id)
@@ -654,7 +690,11 @@ end
 
 local function joinChannel()
 	if joining then return end
-	if channelId and readChannelId() then return end
+	-- Already in the channel: settle only. Joining again can drop and rejoin in a loop.
+	if readChannelId() then
+		settleChannel()
+		return
+	end
 	if not joinAllowed() then return end
 	joining = true
 	if type(JoinTemporaryChannel) == "function" then
@@ -673,8 +713,30 @@ local function joinChannel()
 end
 
 local function sendNow(text)
-	if not channelId or type(SendChatMessage) ~= "function" then return false end
+	local id = readChannelId()
+	if not id then
+		channelId = nil
+		return false
+	end
+	channelId = id
+	if type(SendChatMessage) ~= "function" then return false end
 	return pcall(SendChatMessage, text, "CHANNEL", nil, channelId)
+end
+
+local function isWaitError(text)
+	if type(text) ~= "string" then return false end
+	local low = string.lower(text)
+	return string.find(low, "you must wait", 1, true) ~= nil
+		and string.find(low, "speaking again", 1, true) ~= nil
+end
+
+-- 3.3.5 throttle does not throw. A wait error right after our send means the announce was dropped.
+local function onWaitError(text)
+	if not isWaitError(text) then return end
+	local now = (type(GetTime) == "function" and GetTime()) or 0
+	if lastSendAt <= 0 or (now - lastSendAt) > MUTE_AFTER then return end
+	pendingAnnounce = true
+	muteUntil = now + MUTE_AFTER
 end
 
 local function pumpSend()
@@ -684,6 +746,7 @@ local function pumpSend()
 		return
 	end
 	local now = (type(GetTime) == "function" and GetTime()) or 0
+	if muteUntil > 0 and now < muteUntil then return end
 	-- Hold the first ready ping briefly so Devmode can join and hear it.
 	if pendingReady and not listenerReady then
 		if not joinedAt or (now - joinedAt) < READY_WAIT then return end
@@ -704,10 +767,21 @@ local function pumpSend()
 		else
 			pendingAnnounce = false
 		end
+		-- A ready or world ping already carries the current version list.
+		if not pendingReady and not pendingWorld then
+			pendingAnnounce = false
+		end
 		lastSendAt = now
 		lastAnnounceAt = now
 		replyAt = nil
 	end
+end
+
+-- Manual Devmode send. If the channel or chat throttle is not ready, queue the normal announce.
+function VS.RequestAnnounce()
+	if not running then return false end
+	requestAnnounce()
+	return true
 end
 
 local function onNotice(...)
@@ -741,6 +815,10 @@ local function onEvent(self, event, ...)
 		if not running then return end
 		local msg, sender = ...
 		VS.Ingest(msg, sender)
+		return
+	end
+	if event == "UI_ERROR_MESSAGE" or event == "CHAT_MSG_SYSTEM" then
+		if running then onWaitError(...) end
 		return
 	end
 	if not running then return end
@@ -815,6 +893,8 @@ function VS.Start()
 	frame:RegisterEvent("CHAT_MSG_CHANNEL_NOTICE")
 	frame:RegisterEvent("PLAYER_ENTERING_WORLD")
 	frame:RegisterEvent("PLAYER_LOGOUT")
+	frame:RegisterEvent("UI_ERROR_MESSAGE")
+	frame:RegisterEvent("CHAT_MSG_SYSTEM")
 	joinElapsed = JOIN_RETRY
 	if worldOpen() then
 		awaitingWorld = true
@@ -835,6 +915,7 @@ function VS.Stop()
 	joining = false
 	hiding = false
 	joinedAt = nil
+	muteUntil = 0
 	if channelId and type(LeaveChannelByName) == "function" then
 		pcall(LeaveChannelByName, CHANNEL_NAME)
 	end

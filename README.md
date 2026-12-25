@@ -12,7 +12,7 @@ Open it with `/mlo`.
 
 * **Created by:** Sorcher @ Icecrown
 * **Discord:** [Sorcher](https://discord.com/users/1527435740315652380)
-* **Version:** 1.0
+* **Version:** 1.1
 * **Client:** World of Warcraft 3.3.5a (Interface 30300)
 * **Window:** `/mlo`
 
