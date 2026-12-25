@@ -93,7 +93,12 @@ local function NewTrinket(itemID)
 	item.spell_ID = buffID
 	item.spell_IDs = buffIDs
 	item.stacks_ID = buffID and DB.TRINKET_PROC_STACKS[buffID]
-	if buffID or buffIDs then
+	item.onUse = ICD.IsOnUseItem and ICD.IsOnUseItem(itemID) or false
+	if item.onUse then
+		-- Use cooldown comes from the game. The buff, if any, is only the on-use effect.
+		item.proc_in_DB = buffID ~= nil or buffIDs ~= nil
+		item.CD = (DB.TRINKET_ON_USE and DB.TRINKET_ON_USE[itemID]) or 0
+	elseif buffID or buffIDs then
 		item.proc_in_DB = true
 		item.CD = DB.TRINKET_PROC_CD[itemID] or 45
 	end
@@ -307,9 +312,16 @@ local function ApplyItemCD(self, dur)
 end
 
 local function ItemUsedCheck(self)
+	if not self.item then return end
+	if ICD.IsOnUseItem then self.isUsable = ICD.IsOnUseItem(self.item.ID) or self.isUsable end
 	if not self.isUsable then return end
-	local cdStart, cdDur = GetInventoryItemCooldown("player", self.slotID)
-	if cdDur == 0 then return end
+	local cdStart, cdDur
+	if ICD.GetUseCooldown then
+		cdStart, cdDur = ICD.GetUseCooldown(self.item.ID, self.slotID)
+	else
+		cdStart, cdDur = GetInventoryItemCooldown("player", self.slotID)
+	end
+	if not cdStart or not cdDur or cdDur <= 1.5 then return end
 	local chicken = ICD.Controls.GetChickenId()
 	if cdDur > 30 then
 		self.item.CD = cdDur
@@ -489,10 +501,11 @@ local function ItemUpdate(self)
 	self.ilvlText:SetText(item.ilvl or "")
 	local rgb = DB.ITEM_QUALITY[item.quality] or DB.ITEM_QUALITY[1]
 	self.ilvlText:SetTextColor(rgb())
-	self.noSwapCd = item.CD == 0
-	self:SetScript("OnUpdate", item.CD ~= 0 and OnUpdateCD or nil)
 	local _, _, usable = GetInventoryItemCooldown("player", self.slotID)
-	self.isUsable = usable == 1
+	self.isUsable = (ICD.IsOnUseItem and ICD.IsOnUseItem(item.ID)) or usable == 1
+	-- A zero ICD means the proc has no internal cooldown. On-use items still tick their use cooldown.
+	self.noSwapCd = (not self.isUsable) and item.CD == 0
+	self:SetScript("OnUpdate", (self.isUsable or item.CD ~= 0) and OnUpdateCD or nil)
 	ResetFrame(self)
 	AuraCheck(self, true)
 	ItemUsedCheck(self)
@@ -575,6 +588,9 @@ local function OnEvent(self, event, arg1, arg2)
 	elseif event == "ARENA_TEAM_ROSTER_UPDATE" then
 		ResetFrame(self)
 	elseif event == "BAG_UPDATE_COOLDOWN" then
+		if self.item and ICD.IsOnUseItem then
+			self.isUsable = ICD.IsOnUseItem(self.item.ID) or self.isUsable
+		end
 		ItemUsedCheck(self)
 	elseif event == "PLAYER_REGEN_DISABLED" then
 		ToggleVisibility(self)

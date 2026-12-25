@@ -572,7 +572,7 @@ local def = {
 				{ type = "header", label = "Sources" },
 				{ type = "toggle", key = "enchants", label = "Enchants and meta gems", desc = "Track common weapon/cloak enchants and meta gem procs." },
 				{ type = "toggle", key = "sets", label = "Set bonuses", desc = "Track tier set procs on equipped set pieces." },
-				{ type = "toggle", key = "hideReal", label = "Real cooldown wins", desc = "Hide the internal cooldown display while the item's own use cooldown is running." },
+				{ type = "toggle", key = "hideReal", label = "Real cooldown wins", desc = "Show the item's own use cooldown instead of the internal cooldown while the use cooldown is running." },
 				{ type = "execute", key = "test", label = "Test swipe", desc = "Show a 10-second fake cooldown on your equipped trinkets.",
 					func = function() if ICD.Overlay then ICD.Overlay.TestSwipe() end end },
 			},

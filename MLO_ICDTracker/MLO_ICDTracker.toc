@@ -2,7 +2,7 @@
 ## Title: MLO |cff69ccf0ICD Tracker|r
 ## Notes: Internal cooldown tracker for MLO (LoadOnDemand).
 ## Author: Sorcher @ Icecrown
-## Version: 1.0
+## Version: 1.1
 ## Dependencies: MLO
 ## LoadOnDemand: 1
 ## OptionalDeps: OmniCC, Bartender4, Dominos, LibSharedMedia-3.0

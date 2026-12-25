@@ -47,6 +47,9 @@ local procs_grouped_by_CD = {
     [45] = {
         50366,  50359, -- Althor's Abacus (heroic / normal)
     },
+    [10] = {
+                38572, -- Bounty Procurement Enhancer
+    },
     [50] = {
         54588,  54572, -- Charred Twilight Scale
                 64790, -- Blood of the Old God
@@ -128,7 +131,7 @@ DB.TRINKET_PROC_ID = {
     [47216] = 67631, -- The Black Heart
     [40371] = 60443, -- Bandit's Insignia
     [45866] = 65004, -- Elemental Focus Stone
-    [50355] = 71396, -- Herkuml War Token
+    [50355] = 71396, -- Herkuml War Token (Rage of the Fallen, stacks to 20, no ICD)
     [44912] = 60064, -- Flow of Knowledge
     [40682] = 60064, -- Sundial of the Exiled
     [49076] = 60064, -- Mithril Pocketwatch
@@ -165,6 +168,15 @@ DB.TRINKET_PROC_ID = {
     [50198] = 71403, -- Needle-Encrusted Scorpion
     [45535] = 64739, -- Show of Faith
     [42988] = 57350, -- Darkmoon Card: Illusion
+    [42990] = 60203, -- Darkmoon Card: Death
+    [38572] = 51359, -- Bounty Procurement Enhancer (10s ICD)
+    [30619] = 38324, -- Fel Reaver's Piston
+    [30663] = 37243, -- Fathom-Brooch of the Tidewalker
+    [32770] = 41261, -- Skyguard Silver Cross
+    [32771] = 41263, -- Airman's Ribbon of Gallantry
+    [34470] = 45055, -- Timbal's Focusing Crystal
+    [38358] = 51353, -- Arcane Revitalizer
+    [38359] = 51348, -- Goblin Repetition Reducer
 
     [42128] = 55915, -- Battlemaster's Hostility
     [42129] = 55915, -- Battlemaster's Accuracy
@@ -388,6 +400,39 @@ DB.TRINKET_PROC_ID = {
     [21760] = 26581, -- Figurine - Truesilver Crab
 }
 
+-- On-use trinkets. Value is the item's own cooldown in seconds.
+-- 0 means the item is activated but has no listed cooldown.
+-- These are not proc ICDs. GetItemSpell also catches other on-use trinkets at runtime.
+-- Medallion of the Alliance: 28234-28238, 30348-30351, 37864, 38589, 42123, 42124, 51377
+-- Medallion of the Horde: 28239-28243, 30343-30346, 37865, 38588, 42122, 42126, 51378
+-- Corroded Skeleton Key 50356. Herkuml War Token 50355 is a proc with no ICD and is not listed here.
+DB.TRINKET_ON_USE = {
+    [18845] = 300, [18854] = 300, [28234] = 120, [28235] = 120, [28236] = 120, [28237] = 120, [28238] = 120, [28239] = 120,
+    [28240] = 120, [28241] = 120, [28242] = 120, [28243] = 120, [30343] = 120, [30344] = 120, [30345] = 120, [30346] = 120,
+    [30348] = 120, [30349] = 120, [30350] = 120, [30351] = 120, [33832] = 180, [34049] = 180, [34050] = 180, [34162] = 180,
+    [34163] = 180, [34576] = 180, [34577] = 180, [34578] = 180, [34579] = 180, [34580] = 180, [35326] = 180, [35327] = 180,
+    [35693] = 120, [35694] = 300, [35700] = 120, [35702] = 90, [35703] = 180, [35935] = 120, [35937] = 120, [36871] = 90,
+    [36872] = 120, [36874] = 120, [36972] = 120, [36993] = 120, [37166] = 120, [37254] = 3600, [37555] = 120, [37556] = 120,
+    [37557] = 120, [37558] = 120, [37560] = 120, [37562] = 120, [37638] = 120, [37723] = 120, [37734] = 120, [37844] = 120,
+    [37864] = 120, [37865] = 120, [37872] = 120, [37873] = 120, [38070] = 120, [38073] = 120, [38080] = 120, [38081] = 120,
+    [38213] = 120, [38257] = 120, [38258] = 120, [38259] = 120, [38287] = 120, [38288] = 120, [38289] = 120, [38290] = 120,
+    [38588] = 120, [38589] = 120, [38760] = 120, [38761] = 120, [38762] = 120, [38763] = 120, [38764] = 120, [38765] = 120,
+    [39257] = 120, [39292] = 180, [39388] = 120, [39811] = 120, [39819] = 120, [39821] = 120, [40257] = 120, [40372] = 120,
+    [40476] = 300, [40477] = 300, [40483] = 300, [40531] = 120, [40532] = 60, [40683] = 120, [41587] = 180, [41588] = 180,
+    [41589] = 180, [41590] = 180, [42122] = 120, [42123] = 120, [42124] = 120, [42126] = 120, [42128] = 180, [42129] = 180,
+    [42130] = 180, [42131] = 180, [42132] = 180, [42133] = 180, [42134] = 180, [42135] = 180, [42136] = 180, [42137] = 180,
+    [42341] = 180, [42395] = 120, [42413] = 300, [42988] = 300, [43836] = 120, [43837] = 120, [44013] = 120, [44014] = 120,
+    [44015] = 120, [44063] = 60, [44097] = 300, [44098] = 300, [44579] = 120, [44597] = 120, [44869] = 0, [44870] = 0,
+    [45148] = 120, [45158] = 120, [45263] = 120, [45292] = 120, [45313] = 120, [45466] = 120, [46021] = 120, [46051] = 120,
+    [46081] = 120, [46082] = 120, [46083] = 120, [46084] = 120, [46085] = 120, [46086] = 120, [46087] = 120, [46088] = 120,
+    [46312] = 120, [47080] = 180, [47088] = 180, [47290] = 180, [47451] = 180, [47725] = 120, [47726] = 120, [47727] = 120,
+    [47728] = 120, [47734] = 120, [47735] = 120, [47879] = 120, [47880] = 120, [47881] = 120, [47882] = 120, [47946] = 120,
+    [47947] = 120, [47948] = 120, [47949] = 120, [48018] = 120, [48019] = 120, [48020] = 120, [48021] = 120, [48722] = 120,
+    [48724] = 120, [49080] = 120, [50235] = 180, [50259] = 180, [50260] = 120, [50339] = 120, [50346] = 120, [50354] = 120,
+    [50356] = 120, [50357] = 120, [50361] = 60, [50364] = 60, [50726] = 120, [51377] = 120, [51378] = 120, [54573] = 120,
+    [54589] = 120,
+}
+
 --                 STR    AGI    INT    SPI
 local DARKMOON = {60229, 60233, 60234, 60235}
 local DEATH_HEROIC = {67772, 67773}
@@ -562,6 +607,52 @@ function ICD.BuildIconDefaults()
 	}
 end
 
+-- True for on-use trinkets. The cooldown enable flag is not reliable: a Medallion
+-- can report enable 0 while it is not currently usable, and some clients report
+-- only the GCD through one of the cooldown APIs.
+function ICD.IsOnUseItem(itemID)
+	if type(itemID) ~= "number" then return false end
+	local data = ICD.Data
+	if data and data.TRINKET_ON_USE and data.TRINKET_ON_USE[itemID] then return true end
+	if type(_G.GetItemSpell) == "function" then
+		local spell = _G.GetItemSpell(itemID)
+		if spell then return true end
+	end
+	return false
+end
+
+-- Best active use cooldown for an item. Ignores the GCD and the enable flag.
+-- Returns start, duration or nil.
+function ICD.GetUseCooldown(itemID, slot)
+	if type(itemID) ~= "number" then return nil end
+	local now = _G.GetTime()
+	local bestS, bestD
+	local function consider(s, d)
+		if type(s) == "number" and type(d) == "number" and s > 0 and d > 1.5 and s + d > now then
+			if not bestD or s + d > bestS + bestD then bestS, bestD = s, d end
+		end
+	end
+	if type(_G.GetItemCooldown) == "function" then
+		consider(_G.GetItemCooldown(itemID))
+	end
+	if type(slot) == "number" and type(_G.GetInventoryItemCooldown) == "function" then
+		consider(_G.GetInventoryItemCooldown("player", slot))
+	elseif type(_G.GetInventoryItemCooldown) == "function" then
+		for s = 1, 19 do
+			local id = _G.GetInventoryItemID and _G.GetInventoryItemID("player", s)
+			if not id and _G.GetInventoryItemLink then
+				local link = _G.GetInventoryItemLink("player", s)
+				id = link and tonumber(string.match(link, "item:(%d+)"))
+			end
+			if id == itemID then
+				consider(_G.GetInventoryItemCooldown("player", s))
+				break
+			end
+		end
+	end
+	return bestS, bestD
+end
+
 -- Equip-swap ICD length for a slot/item, or nil if none (usable items, buff-only enchants, unknown).
 -- Returns durationSeconds, spellID.
 function ICD.GetEquipSwapCD(slot, itemID)
@@ -571,6 +662,7 @@ function ICD.GetEquipSwapCD(slot, itemID)
 	local procType = data.ITEM_PROC_TYPES[slot]
 	if not procType then return nil end
 
+	if ICD.IsOnUseItem(itemID) then return nil end
 	local _, _, usable = _G.GetInventoryItemCooldown("player", slot)
 	if usable == 1 then return nil end
 

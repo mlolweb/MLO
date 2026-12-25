@@ -76,6 +76,7 @@ local fontSizes = setmetatable({}, weak)    -- FontString -> font size set
 local actionCount = 0
 local macroCache = {}                      -- macro index -> parsed info or false
 local ticker, refreshTimer, scanTimer
+local EnsureTicker
 local scanDirty, lastScan = false, -1e9
 local labs = {}                            -- lib table -> true (callbacks registered)
 
@@ -218,9 +219,35 @@ local function EntryFor(itemID, now)
 	return e
 end
 
-local function RealCooldown(itemID, now)
-	local s, d, en = _G.GetItemCooldown(itemID)
-	return s and d and en and en ~= 0 and s > 0 and d > REAL_CD_MIN and s + d > now
+local realEntries = {}
+local function RealEntry(itemID, start, duration)
+	local e = realEntries[itemID]
+	if not e or e.start ~= start or e.duration ~= duration then
+		e = { start = start, duration = duration, real = true }
+		realEntries[itemID] = e
+	end
+	return e
+end
+
+-- Longest active use cooldown. The enable flag is ignored: it is 0 for some
+-- on-use trinkets, and one API can report only the GCD while the other has the real timer.
+local function RealCooldown(itemID, now, slot)
+	local s, d
+	if ICD.GetUseCooldown then
+		s, d = ICD.GetUseCooldown(itemID, slot)
+	else
+		s, d = _G.GetItemCooldown(itemID)
+		if not (s and d and s > 0 and d > REAL_CD_MIN and s + d > now) then s, d = nil, nil end
+	end
+	if s and d then return RealEntry(itemID, s, d) end
+	return nil
+end
+
+local function SlotForItem(itemID)
+	for slot = 1, 19 do
+		if slotItem[slot] == itemID then return slot end
+	end
+	return nil
 end
 
 ---------------------------------------------------------------------------
@@ -295,11 +322,6 @@ end
 local function UpdateButton(btn)
 	if not btn then return end
 	if not enabled then HideButton(btn); suppressed[btn] = nil; return end
-	if activeCount == 0 then
-		if shown[btn] then HideButton(btn) end
-		suppressed[btn] = nil
-		return
-	end
 	local d = db()
 	local isGear = gearButtons[btn] ~= nil
 	if (isGear and not d.gear) or (not isGear and not d.bars) then
@@ -308,16 +330,24 @@ local function UpdateButton(btn)
 	end
 	local now = _G.GetTime()
 	local best, bestItem
+	local real, realItem
 	local list = CollectItems(btn)
+	local gearSlot = gearButtons[btn]
 	for i = 1, #list do
-		local e = EntryFor(list[i], now)
-		if e and (not best or e.start + e.duration > best.start + best.duration) then best, bestItem = e, list[i] end
+		local itemID = list[i]
+		local e = EntryFor(itemID, now)
+		if e and (not best or e.start + e.duration > best.start + best.duration) then best, bestItem = e, itemID end
+		local r = RealCooldown(itemID, now, gearSlot or SlotForItem(itemID))
+		if r and (not real or r.start + r.duration > real.start + real.duration) then real, realItem = r, itemID end
+	end
+	-- A use cooldown is the timer the player needs on the slot and the bar.
+	-- Draw it ourselves: the button's own cooldown can be only the GCD.
+	-- The test swipe stays visible even while a real cooldown is running.
+	if real and not (best and best.test) and (d.hideReal or not best) then
+		best = real
+		bestItem = realItem
 	end
 	if not best then HideButton(btn); suppressed[btn] = nil; return end
-	if d.hideReal and not best.test and RealCooldown(bestItem, now) then
-		HideButton(btn); suppressed[btn] = true
-		return
-	end
 	suppressed[btn] = nil
 	local cd = overlays[btn] or CreateOverlay(btn)
 	if not cd then return end
@@ -330,10 +360,11 @@ local function UpdateButton(btn)
 	cd:SetAlpha(d.alpha or 0.8)
 	cd:Show()
 	UpdateText(btn, cd, best, now)
+	EnsureTicker()
 end
 
 local function RefreshAll()
-	if activeCount == 0 and not next(shown) then return end
+	if not enabled then return end
 	for btn in pairs(gearButtons) do UpdateButton(btn) end
 	for btn in pairs(actionButtons) do UpdateButton(btn) end
 end
@@ -341,7 +372,6 @@ end
 -- coalesce bursts of events into one refresh on the next frame
 local function RequestRefresh()
 	if not enabled or refreshTimer or not P then return end
-	if activeCount == 0 and not next(shown) then return end
 	refreshTimer = P:After(0, function()
 		refreshTimer = nil
 		RefreshAll()
@@ -349,9 +379,7 @@ local function RequestRefresh()
 end
 
 local function RefreshCooldownStates()
-	if activeCount == 0 then return end
-	for btn in pairs(shown) do UpdateButton(btn) end
-	for btn in pairs(suppressed) do UpdateButton(btn) end
+	RefreshAll()
 end
 
 ---------------------------------------------------------------------------
@@ -359,8 +387,8 @@ end
 ---------------------------------------------------------------------------
 local Tick
 
-local function EnsureTicker()
-	if not ticker and activeCount > 0 and P then
+EnsureTicker = function()
+	if not ticker and P and (activeCount > 0 or next(shown)) then
 		ticker = P:NewTicker(TICK, Tick)
 	end
 end
@@ -385,14 +413,25 @@ Tick = function()
 		end
 		RefreshAll()
 	end
+	local realLive = false
+	for btn, e in pairs(shown) do
+		if e.real then
+			if e.start + e.duration <= now then
+				HideButton(btn)
+			else
+				realLive = true
+			end
+		end
+	end
+	if realLive then RefreshAll() end
 	if db().text then
 		for btn, e in pairs(shown) do
 			local cd = overlays[btn]
 			if cd then UpdateText(btn, cd, e, now) end
 		end
 	end
-	if activeCount <= 0 then
-		activeCount = 0
+	if activeCount <= 0 then activeCount = 0 end
+	if activeCount <= 0 and not next(shown) then
 		StopTicker()
 	end
 end
@@ -405,6 +444,12 @@ local function AddActive(itemID, start, duration, spell, source, isSet, isTest)
 	active[itemID] = { start = start, duration = duration, spell = spell, source = source, set = isSet and true or false, test = isTest and true or false }
 	EnsureTicker()
 	RefreshAll()
+end
+
+local function NoteRealCooldowns()
+	if not enabled then return end
+	RefreshAll()
+	if next(shown) then EnsureTicker() end
 end
 
 local function ClearActive()
@@ -562,13 +607,13 @@ local function InstallHooks()
 		_G.hooksecurefunc("ActionButton_Update", function(btn)
 			if not enabled or type(btn) ~= "table" then return end
 			if not actionButtons[btn] then RegisterActionButton(btn) end
-			if activeCount > 0 or shown[btn] then UpdateButton(btn) end
+			UpdateButton(btn)
 		end)
 	end
 	if type(_G.PaperDollItemSlotButton_Update) == "function" then
 		_G.hooksecurefunc("PaperDollItemSlotButton_Update", function(btn)
 			if not enabled or not gearButtons[btn] then return end
-			if activeCount > 0 or shown[btn] then UpdateButton(btn) end
+			UpdateButton(btn)
 		end)
 	end
 end
@@ -663,7 +708,7 @@ end
 
 local function OnCooldownEvent()
 	if not enabled then return end
-	RefreshCooldownStates()
+	NoteRealCooldowns()
 end
 
 ---------------------------------------------------------------------------
@@ -729,7 +774,7 @@ function Overlay.OnEnable(plugin)
 	DiscoverAll()
 	ScheduleScan(3, true)
 	ImportFromLib()
-	RefreshAll()
+	NoteRealCooldowns()
 	return true
 end
 

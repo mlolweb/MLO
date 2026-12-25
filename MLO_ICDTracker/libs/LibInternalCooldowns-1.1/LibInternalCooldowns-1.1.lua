@@ -196,6 +196,7 @@ function lib:SetCooldownFor(itemID, spellID, procSource, isSetBonus)
 	local prev = lib.cooldownStartTimes[itemID]
 	if prev and lib.cooldownSpells[itemID] == spellID and now - prev < DEDUPE_WINDOW then return end
 	local duration = lib.cooldowns[spellID] or 45
+	if duration <= 0 then return end
 	lib.cooldownStartTimes[itemID] = now
 	lib.cooldownDurations[itemID] = duration
 	lib.cooldownSpells[itemID] = spellID

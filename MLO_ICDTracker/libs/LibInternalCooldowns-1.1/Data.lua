@@ -8,7 +8,7 @@ local spellToItem = {
 	[60065] = {44914, 40684, 49074},	-- Anvil of the Titans, Mirror of Truth, Coren's Chromium 	Coaster
 	[60488] = 40373,					-- Extract of Necromatic Power
 	[64713] = 45518,					-- Flare of the Heavens
-	[60064] = {44912, 40682, 49706},	-- Flow of Knowledge, Sundial of the Exiled, Mithril Pocketwatch
+	[60064] = {44912, 40682, 49076},	-- Flow of Knowledge, Sundial of the Exiled, Mithril Pocketwatch
 
 	[67703]	= {47303, 47115},			-- Death's Choice, Death's Verdict (AGI)
 	[67708]	= {47303, 47115},			-- Death's Choice, Death's Verdict (STR)
@@ -144,6 +144,20 @@ local spellToItem = {
 	-- Vanilla Epix/Rares
 	[23684] = 19288,			-- Darkmoon Card: Blue Dragon
 	[22600] = 18168,			-- Force Reactive Disk
+
+	-- Proc spells from the ICD Tracker item list that this library did not map.
+	-- On-use trinkets and procs with no internal cooldown are left out on purpose.
+	[67631] = 47216, -- The Black Heart
+	[67666] = 47215, -- Tears of the Vanquished
+	[54738] = 37559, -- Serrah's Star
+	[54839] = 38071, -- Valonforth's Remembrance
+	[54696] = 38212, -- Death Knight's Anguish
+	[55747] = 39889, -- Horn of Argent Fury
+	[59345] = 43829, -- Crusader's Locket
+	[61618] = 43838, -- Chuchu's Tiny Box of Horrors
+	[59821] = 44073, -- Frenzyheart Insignia of Fury
+	[59789] = 44074, -- Oracle Talisman of Ablution
+	[51359] = 38572, -- Bounty Procurement Enhancer
 };
 
 -- spell ID = {enchant ID, slot1[, slot2]}
@@ -171,8 +185,10 @@ local cooldowns = {
 	-- Scales 
 	[75456] = 45,
 	[75458] = 45,
-	[75473] = 45,
-	[75466] = 45,
+	[75473] = 50,
+	[75466] = 50,
+	[64790] = 50,		-- Blood of the Old God
+	[65014] = 50,		-- Pyrite Infuser
 	[75480] = 45,
 	[75477] = 45,
 	-- ICC rep rings
@@ -186,6 +202,7 @@ local cooldowns = {
 	[51353] = 10,
 	[54808] = 60,
 	[55018] = 60,
+	[51359] = 10,		-- Bounty Procurement Enhancer
 	[52419] = 30,
 	[59620] = 90,
 	
