@@ -26,6 +26,7 @@ local WIRE = {
 	{ id = 6, key = "interruptbar" },
 	{ id = 7, key = "nameplates" },
 	{ id = 8, key = "platebuffs" },
+	{ id = 9, key = "totembar" },
 }
 
 local idToKey = {}
@@ -44,12 +45,14 @@ local checkElapsed = 0
 local lastSendAt = 0
 local lastAnnounceAt = 0
 local pendingAnnounce = false
+local pendingReady = false
+local pendingWorld = false
+local awaitingWorld = false
 local replyAt = nil
 local remoteNewer = {}
 local unknownIds = {}
 local newFeature = false
 local seenPayload = {}
-local announceOnJoin = true
 local joining = false
 local hiding = false
 local enteredWorld = false
@@ -264,7 +267,6 @@ end
 
 local function forgetPeers()
 	seenPayload = {}
-	announceOnJoin = true
 	replyAt = nil
 end
 
@@ -462,10 +464,6 @@ local function settleChannel()
 		hiddenId = id
 	end
 	restoreSay(id)
-	if announceOnJoin then
-		announceOnJoin = false
-		requestAnnounce()
-	end
 end
 
 local function joinChannel()
@@ -494,7 +492,8 @@ local function sendNow(text)
 end
 
 local function pumpSend()
-	if not pendingAnnounce or not channelId then return end
+	if not channelId then return end
+	if not pendingReady and not pendingWorld and not pendingAnnounce then return end
 	if ns.ChatGuard and ns.ChatGuard.HoldAddonChat and ns.ChatGuard.HoldAddonChat() then
 		return
 	end
@@ -502,11 +501,19 @@ local function pumpSend()
 	if now - lastSendAt < SEND_GAP then return end
 	local text = VS.BuildAnnounce()
 	if not text then
+		pendingReady = false
+		pendingWorld = false
 		pendingAnnounce = false
 		return
 	end
 	if sendNow(text) then
-		pendingAnnounce = false
+		if pendingReady then
+			pendingReady = false
+		elseif pendingWorld then
+			pendingWorld = false
+		else
+			pendingAnnounce = false
+		end
 		lastSendAt = now
 		lastAnnounceAt = now
 		replyAt = nil
@@ -523,6 +530,7 @@ local function onNotice(...)
 		channelId = nil
 		hiddenId = nil
 		forgetPeers()
+		pendingWorld = true
 		-- Rejoin later. Joining again from this notice can loop if hide left the channel.
 		rejoinWait = JOIN_RETRY
 		return
@@ -551,6 +559,7 @@ local function onEvent(self, event, ...)
 	end
 	if event == "PLAYER_ENTERING_WORLD" then
 		enteredWorld = true
+		awaitingWorld = true
 	end
 end
 
@@ -565,6 +574,10 @@ local function onUpdate(self, elapsed)
 		if rejoinWait < 0 then rejoinWait = 0 end
 	end
 	if not worldOpen() then return end
+	if awaitingWorld then
+		awaitingWorld = false
+		pendingWorld = true
+	end
 	if not channelId then
 		joinElapsed = joinElapsed + elapsed
 		if joinElapsed >= JOIN_RETRY then
@@ -579,6 +592,7 @@ local function onUpdate(self, elapsed)
 				channelId = nil
 				hiddenId = nil
 				forgetPeers()
+				pendingWorld = true
 				joinChannel()
 			end
 		end
@@ -595,6 +609,9 @@ function VS.Start()
 	if type(CreateFrame) ~= "function" then return end
 	running = true
 	forgetPeers()
+	pendingReady = true
+	pendingWorld = false
+	awaitingWorld = false
 	installFilter()
 	installChannelListHook()
 	if not frame then frame = CreateFrame("Frame") end
@@ -605,15 +622,20 @@ function VS.Start()
 	frame:RegisterEvent("PLAYER_ENTERING_WORLD")
 	frame:RegisterEvent("PLAYER_LOGOUT")
 	joinElapsed = JOIN_RETRY
+	if worldOpen() then
+		awaitingWorld = true
+	end
 end
 
 function VS.Stop()
 	if not running and not channelId then return end
 	running = false
 	pendingAnnounce = false
+	pendingReady = false
+	pendingWorld = false
+	awaitingWorld = false
 	replyAt = nil
 	seenPayload = {}
-	announceOnJoin = true
 	rejoinWait = 0
 	hiddenId = nil
 	joining = false

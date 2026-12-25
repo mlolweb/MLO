@@ -204,6 +204,22 @@ Inspired by InterruptBar, then rewritten to avoid its bugs and to do less work. 
 
 ***
 
+## TotemBar
+
+**Tick countdowns in the rim around active shaman totems.**
+
+The circular border around a pulsing totem, such as Tremor Totem, counts down to the next pulse and then resets. Aura totems keep the normal rim. Duration text under each icon stays visible. The feature does not move or resize the totem bar, so Bartender4 can keep its layout.
+
+* Enable enhanced totems from the TotemBar page.
+* Rings appear only on pulsing totems.
+* Optional gray countdown borders when you are out of range of the totem.
+* Slider for the tick countdown border thickness.
+* Show default border: keep the normal rim and draw the countdown on top of it.
+* Totems to track: turn each pulsing totem on or off. All are on by default.
+* Non-shaman characters see a short class notice instead of settings.
+
+***
+
 ## Getting started
 
 1. Download and extract the zip into `Interface\AddOns`.
@@ -226,6 +242,6 @@ If another addon already does that job, MLO detects the conflict and asks you to
 | `/mlo disable <feature>` | Disable a feature (reload to apply) |
 | `/mlo version` | Show the version |
 
-Feature ids: `chatfilter`, `extrasettings`, `icdtracker`, `fasterkeypress`, `interruptbar`, `nameplates`, `platebuffs`.
+Feature ids: `chatfilter`, `extrasettings`, `icdtracker`, `fasterkeypress`, `interruptbar`, `nameplates`, `platebuffs`, `totembar`.
 
 Created by Sorcher @ Icecrown.

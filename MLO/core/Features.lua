@@ -110,6 +110,15 @@ local catalog = {
 			"Plater",
 		},
 	},
+	{
+		id = "totembar",
+		addon = "MLO_TotemBar",
+		name = "TotemBar",
+		category = "Combat",
+		desc = "Show tick countdowns in the rim around active shaman totem icons.",
+		icon = "Interface\\Icons\\Spell_Nature_TremorTotem",
+		defaultEnabled = false,
+	},
 }
 
 local byId = {}

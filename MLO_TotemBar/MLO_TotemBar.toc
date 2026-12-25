@@ -1,0 +1,15 @@
+## Interface: 30300
+## Title: MLO |cff69ccf0TotemBar|r
+## Notes: Totem tick rings for MLO (LoadOnDemand).
+## Author: Sorcher @ Icecrown
+## Version: 1.0
+## Dependencies: MLO
+## LoadOnDemand: 1
+## OptionalDeps: Bartender4, OmniCC
+## X-Category: Utility
+
+Data.lua
+MapData.lua
+Range.lua
+Ring.lua
+MLO_totembar.lua
