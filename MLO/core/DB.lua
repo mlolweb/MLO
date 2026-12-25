@@ -20,6 +20,7 @@ local defaults = {
 		-- Per-profile window chrome: favorites and visual-only feature names.
 		ui = {
 			favorites = {},
+			favoriteOrder = {},
 			displayNames = {},
 		},
 	},

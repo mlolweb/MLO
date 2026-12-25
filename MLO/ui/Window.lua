@@ -8,6 +8,7 @@ ns.Window = Win
 
 local C = T.colors
 local type, ipairs, sort, tinsert, unpack = type, ipairs, table.sort, table.insert, unpack
+local floor, min, max = math.floor, math.min, math.max
 
 local WIDTH, HEIGHT, HEADER_H, SIDEBAR_W, ROW_H = 780, 520, 40, 200, 26
 local COMPACT_H = HEADER_H + 4
@@ -24,6 +25,7 @@ local headerDragged = false
 local suppressHeaderClick = false
 local lastHeaderClick = 0
 local DBL_CLICK = 0.35
+local favDrag
 
 local function Adapter(id)
 	if id == "__general" then return ns.Pages.General end
@@ -92,8 +94,18 @@ local function CreateRow(parent)
 		T.HideTooltip()
 	end)
 	r:SetScript("OnClick", function(self)
+		if self.suppressClick then
+			self.suppressClick = nil
+			return
+		end
 		PlaySound("igMainMenuOptionCheckBoxOn")
 		Win.Select(self.id)
+	end)
+	r:SetScript("OnDragStart", function(self)
+		if self.isFavoriteRow then Win.BeginFavoriteDrag(self) end
+	end)
+	r:SetScript("OnDragStop", function(self)
+		if favDrag and favDrag.row == self then Win.EndFavoriteDrag() end
 	end)
 	return r
 end
@@ -167,8 +179,158 @@ local function ApplyVersionMark(r, width)
 	r.text:SetWidth(width - (switchOn and 74 or 40) - shift)
 end
 
+local FAV_STEP = ROW_H + 2
+local BAR_HOVER_DELAY = 0.2
+local favMeta = { top = 0, count = 0, first = 0 }
+local sideHover, sideHoverAt, barHeld = false, 0, false
+
+local function SetRowY(r, y)
+	r:ClearAllPoints()
+	r:SetPoint("TOPLEFT", sidebarPane.child, "TOPLEFT", 0, -y)
+end
+
+local function CursorOnChild()
+	local child = sidebarPane and sidebarPane.child
+	if not child or not child.GetTop then return nil end
+	local top = child:GetTop()
+	if not top then return nil end
+	local scale = child:GetEffectiveScale() or 1
+	if scale == 0 then scale = 1 end
+	local _, cy = GetCursorPosition()
+	return top - (cy / scale)
+end
+
+local function FavoriteRows()
+	local list = {}
+	local i
+	for i = favMeta.first, favMeta.first + favMeta.count - 1 do
+		local r = rows[i]
+		if r and r:IsShown() and r.isFavoriteRow then list[#list + 1] = r end
+	end
+	return list
+end
+
+function Win.BeginFavoriteDrag(row)
+	if favDrag or not row or not row.isFavoriteRow or favMeta.count < 2 then return end
+	local list = FavoriteRows()
+	local index
+	local i
+	for i = 1, #list do
+		if list[i] == row then index = i; break end
+	end
+	if not index then return end
+	local cy = CursorOnChild()
+	local rowY = favMeta.top + (index - 1) * FAV_STEP
+	favDrag = {
+		row = row,
+		rows = list,
+		index = index,
+		target = index,
+		grab = cy and (cy - rowY) or (ROW_H / 2),
+		moved = false,
+	}
+	for i = 1, #list do
+		list[i].dragY = favMeta.top + (i - 1) * FAV_STEP
+	end
+	row:SetFrameLevel((sidebarPane.child:GetFrameLevel() or 1) + 8)
+	row.bg:SetVertexColor(1, 1, 1, 0.14)
+	T.HideTooltip()
+end
+
+local function UpdateFavoriteDrag(elapsed)
+	if not favDrag then return end
+	local cy = CursorOnChild()
+	if not cy then return end
+	local y = cy - favDrag.grab
+	local minY = favMeta.top
+	local maxY = favMeta.top + (favMeta.count - 1) * FAV_STEP
+	if y < minY then y = minY elseif y > maxY then y = maxY end
+	if math.abs(y - (favMeta.top + (favDrag.index - 1) * FAV_STEP)) > 2 then
+		favDrag.moved = true
+	end
+	SetRowY(favDrag.row, y)
+	local target = floor((y - favMeta.top) / FAV_STEP + 0.5) + 1
+	if target < 1 then target = 1 elseif target > favMeta.count then target = favMeta.count end
+	favDrag.target = target
+	local slot = 0
+	local i
+	local k = min(1, (elapsed or 0.02) * 18)
+	for i = 1, #favDrag.rows do
+		local r = favDrag.rows[i]
+		if r ~= favDrag.row then
+			slot = slot + 1
+			if slot == target then slot = slot + 1 end
+			local dest = favMeta.top + (slot - 1) * FAV_STEP
+			r.dragY = (r.dragY or dest) + (dest - (r.dragY or dest)) * k
+			SetRowY(r, r.dragY)
+		end
+	end
+	local scroll = sidebarPane.scroll
+	if scroll and scroll.GetTop and scroll.GetBottom then
+		local top, bot = scroll:GetTop(), scroll:GetBottom()
+		if top and bot then
+			local scale = scroll:GetEffectiveScale() or 1
+			if scale == 0 then scale = 1 end
+			local _, cursorY = GetCursorPosition()
+			cursorY = cursorY / scale
+			local cur = sidebarPane:GetScroll() or 0
+			if cursorY > top - 18 then
+				sidebarPane:SetScroll(cur - 180 * (elapsed or 0.02))
+			elseif cursorY < bot + 18 then
+				sidebarPane:SetScroll(cur + 180 * (elapsed or 0.02))
+			end
+		end
+	end
+end
+
+function Win.EndFavoriteDrag()
+	if not favDrag then return end
+	local drag = favDrag
+	favDrag = nil
+	drag.row.suppressClick = drag.moved and true or nil
+	drag.row:SetFrameLevel(sidebarPane.child:GetFrameLevel() or 1)
+	if drag.moved and drag.target ~= drag.index and ns.Features and ns.Features.SetFavoriteOrder then
+		local ids = {}
+		local i
+		for i = 1, #drag.rows do ids[i] = drag.rows[i].id end
+		local id = table.remove(ids, drag.index)
+		table.insert(ids, drag.target, id)
+		if not ns.Features.SetFavoriteOrder(ids) then Win.RefreshSidebar() end
+	else
+		Win.RefreshSidebar()
+	end
+end
+
+local function CancelFavoriteDrag()
+	if not favDrag then return end
+	favDrag = nil
+	if frame and frame:IsShown() then Win.RefreshSidebar() end
+end
+
+local function SidebarMouseOver()
+	if not side or not side:IsShown() then return false end
+	if barHeld and IsMouseButtonDown and not IsMouseButtonDown("LeftButton") then
+		barHeld = false
+	end
+	if barHeld then return true end
+	return side.IsMouseOver and side:IsMouseOver() and true or false
+end
+
+local function UpdateSidebarChrome(elapsed)
+	local over = SidebarMouseOver()
+	if over ~= sideHover then
+		sideHover = over
+		sideHoverAt = GetTime()
+	end
+	if sidebarPane and sidebarPane.SetBarRevealed and (GetTime() - sideHoverAt) >= BAR_HOVER_DELAY then
+		sidebarPane:SetBarRevealed(sideHover or barHeld)
+	end
+	if favDrag then UpdateFavoriteDrag(elapsed) end
+end
+
 function Win.RefreshSidebar()
 	if not frame then return end
+	if favDrag then favDrag = nil end
 	local child = sidebarPane.child
 	local width = SIDEBAR_W - 14
 	local y, ri, ci = 8, 0, 0
@@ -190,6 +352,7 @@ function Win.RefreshSidebar()
 		r.id, r.isPlugin, r.tip = id, isPlugin, tip
 		r.liveToggle = liveToggle and true or false
 		r.isFavoriteRow = isFavoriteRow and true or false
+		if r.isFavoriteRow then r:RegisterForDrag("LeftButton") else r:RegisterForDrag() end
 		r:SetWidth(width)
 		r:ClearAllPoints()
 		r:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
@@ -251,9 +414,12 @@ function Win.RefreshSidebar()
 		end
 	end
 	local firstCat = true
+	favMeta.top, favMeta.count, favMeta.first = 0, 0, 0
 	if #favs > 0 then
 		cat("Favorites")
-		sort(favs, function(a, b) return a.name:lower() < b.name:lower() end)
+		favMeta.top = y
+		favMeta.first = ri + 1
+		favMeta.count = #favs
 		for _, e in ipairs(favs) do row(e.id, e.name, e.icon, true, e.tip, e.liveToggle, true) end
 		firstCat = false
 	end
@@ -632,6 +798,11 @@ function Win.Build()
 	sidebarPane = W.CreateScrollPane(side)
 	sidebarPane.scroll:SetPoint("TOPLEFT", 4, -2)
 	sidebarPane.scroll:SetPoint("BOTTOMRIGHT", -10, 4)
+	sidebarPane:SetAutoHideBar(true)
+	sidebarPane.bar:HookScript("OnMouseDown", function() barHeld = true end)
+	sidebarPane.bar:HookScript("OnMouseUp", function() barHeld = false end)
+	side:EnableMouse(true)
+	side:SetScript("OnUpdate", function(_, elapsed) UpdateSidebarChrome(elapsed) end)
 
 	-- content
 	content = CreateFrame("Frame", nil, frame)
@@ -686,6 +857,10 @@ function Win.Build()
 		PlaySound("igCharacterInfoClose")
 		W.ClosePopup()
 		if W.CloseRenamePopup then W.CloseRenamePopup() end
+		CancelFavoriteDrag()
+		barHeld = false
+		sideHover = false
+		if sidebarPane and sidebarPane.SetBarRevealed then sidebarPane:SetBarRevealed(false) end
 		T.HideTooltip()
 		-- Combat auto-hide must not cancel drag-compact; restore after regen.
 		if compact and not combatHidden then

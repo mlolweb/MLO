@@ -6,7 +6,7 @@ local MLO, U = ns.MLO, ns.Util
 local Features = {}
 ns.Features = Features
 
-local type, ipairs, pairs, tostring = type, ipairs, pairs, tostring
+local type, ipairs, pairs, tostring, sort = type, ipairs, pairs, tostring, table.sort
 local strlower = string.lower
 
 -- Known feature addons (folder name = Blizzard AddOns folder).
@@ -165,10 +165,11 @@ local function UiStore()
 	if not ns.db or not ns.db.profile then return nil end
 	local ui = ns.db.profile.ui
 	if type(ui) ~= "table" then
-		ui = { favorites = {}, displayNames = {} }
+		ui = { favorites = {}, favoriteOrder = {}, displayNames = {} }
 		ns.db.profile.ui = ui
 	end
 	if type(ui.favorites) ~= "table" then ui.favorites = {} end
+	if type(ui.favoriteOrder) ~= "table" then ui.favoriteOrder = {} end
 	if type(ui.displayNames) ~= "table" then ui.displayNames = {} end
 	return ui
 end
@@ -278,17 +279,58 @@ function Features.IsFavorite(id)
 	return ui and ui.favorites[id] and true or false
 end
 
+local function FavoriteKnown(id)
+	return byId[id] or (ns.Plugins and ns.Plugins.Find and ns.Plugins.Find(id))
+end
+
+local function SyncFavoriteOrder(ui)
+	if type(ui.favoriteOrder) ~= "table" then ui.favoriteOrder = {} end
+	local seen, out = {}, {}
+	local i, id
+	for i = 1, #ui.favoriteOrder do
+		id = ui.favoriteOrder[i]
+		if type(id) == "string" and ui.favorites[id] and not seen[id] and FavoriteKnown(id) then
+			seen[id] = true
+			out[#out + 1] = id
+		end
+	end
+	local missing = {}
+	for id in pairs(ui.favorites) do
+		if ui.favorites[id] and not seen[id] and FavoriteKnown(id) then
+			missing[#missing + 1] = id
+		end
+	end
+	sort(missing, function(a, b)
+		return strlower(Features.DisplayName(a)) < strlower(Features.DisplayName(b))
+	end)
+	for i = 1, #missing do out[#out + 1] = missing[i] end
+	ui.favoriteOrder = out
+	return out
+end
+
 function Features.SetFavorite(id, on)
 	if type(id) ~= "string" or id == "" then return false end
 	if id == "__general" or id == "__profiles" then return false end
-	local known = byId[id] or (ns.Plugins and ns.Plugins.Find and ns.Plugins.Find(id))
-	if not known then return false end
+	if not FavoriteKnown(id) then return false end
 	local ui = UiStore()
 	if not ui then return false end
+	SyncFavoriteOrder(ui)
 	if on then
 		ui.favorites[id] = true
+		local found = false
+		local i
+		for i = 1, #ui.favoriteOrder do
+			if ui.favoriteOrder[i] == id then found = true; break end
+		end
+		if not found then ui.favoriteOrder[#ui.favoriteOrder + 1] = id end
 	else
 		ui.favorites[id] = nil
+		local kept = {}
+		local i
+		for i = 1, #ui.favoriteOrder do
+			if ui.favoriteOrder[i] ~= id then kept[#kept + 1] = ui.favoriteOrder[i] end
+		end
+		ui.favoriteOrder = kept
 	end
 	RefreshUi()
 	return Features.IsFavorite(id)
@@ -300,15 +342,36 @@ end
 
 function Features.FavoriteIds()
 	local ui = UiStore()
+	if not ui then return {} end
+	local order = SyncFavoriteOrder(ui)
 	local out = {}
-	if not ui then return out end
-	local id
-	for id in pairs(ui.favorites) do
-		if ui.favorites[id] and (byId[id] or (ns.Plugins and ns.Plugins.Find and ns.Plugins.Find(id))) then
-			out[#out + 1] = id
-		end
-	end
+	local i
+	for i = 1, #order do out[i] = order[i] end
 	return out
+end
+
+function Features.SetFavoriteOrder(ids)
+	if type(ids) ~= "table" then return false end
+	local ui = UiStore()
+	if not ui then return false end
+	local current = SyncFavoriteOrder(ui)
+	if #ids ~= #current then return false end
+	local want, seen = {}, {}
+	local i, id
+	for i = 1, #ids do
+		id = ids[i]
+		if type(id) ~= "string" or not ui.favorites[id] or seen[id] or not FavoriteKnown(id) then
+			return false
+		end
+		seen[id] = true
+		want[i] = id
+	end
+	for i = 1, #current do
+		if not seen[current[i]] then return false end
+	end
+	ui.favoriteOrder = want
+	RefreshUi()
+	return true
 end
 
 function Features.IsPresent(id)

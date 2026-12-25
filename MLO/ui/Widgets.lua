@@ -1121,14 +1121,16 @@ function W.CreateScrollPane(parent)
 	bar:SetScript("OnValueChanged", function(self, v) scroll:SetVerticalScroll(v) end)
 	scroll:EnableMouseWheel(true)
 	scroll:SetScript("OnMouseWheel", function(self, delta)
-		if not bar:IsShown() then return end
 		local lo, hi = bar:GetMinMaxValues()
+		if hi <= lo then return end
 		local v = bar:GetValue() - delta * 40
 		if v < lo then v = lo elseif v > hi then v = hi end
 		bar:SetValue(v)
 	end)
 	pane.scroll, pane.child, pane.bar = scroll, child, bar
 	pane.contentHeight = 1
+	pane.autoHideBar = false
+	pane.barRevealed = false
 	function pane:Update()
 		local h = self.contentHeight
 		local sh = scroll:GetHeight() or 0
@@ -1144,9 +1146,24 @@ function W.CreateScrollPane(parent)
 			bar:SetMinMaxValues(0, range)
 			bar.thumb:SetHeight(max(20, sh * sh / h))
 			if bar:GetValue() > range then bar:SetValue(range) end
-			bar:Show()
+			if self.autoHideBar and not self.barRevealed then
+				bar:Hide()
+			else
+				bar:Show()
+			end
 		end
 		scroll:UpdateScrollChildRect()
+	end
+	function pane:SetAutoHideBar(on)
+		self.autoHideBar = on and true or false
+		if not self.autoHideBar then self.barRevealed = true end
+		self:Update()
+	end
+	function pane:SetBarRevealed(on)
+		on = on and true or false
+		if self.barRevealed == on then return end
+		self.barRevealed = on
+		self:Update()
 	end
 	function pane:SetContentHeight(h) self.contentHeight = h; self:Update() end
 	function pane:GetScroll() return bar:GetValue() end
