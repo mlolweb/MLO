@@ -48,6 +48,7 @@ local function Listed()
 	local out = {}
 	if not p or type(p.spellOpts) ~= "table" then return out end
 	core:RestoreDisabledDefaults()
+	core:PruneInvalidSpells()
 	for name in pairs(p.spellOpts) do
 		out[#out + 1] = name
 	end
@@ -142,24 +143,13 @@ end
 
 local function ResolveInput(text)
 	text = ns.Util.Trim(text or "")
-	if text == "" then return nil end
-	local asNum = tonumber(text)
-	if asNum then
-		local spellName = GetSpellInfo(asNum)
-		if spellName then return spellName, asNum end
+	if text == "" then return nil, nil, "Enter a spell name or spell ID." end
+	local spellName, spellID = core:LookupSpell(text)
+	if spellName then return spellName, spellID end
+	if tonumber(text) then
 		return nil, nil, "No spell with that ID."
 	end
-	local link = GetSpellLink and GetSpellLink(text)
-	if link then
-		local spellID = link:match("spell:(%d+)")
-		if spellID then
-			local spellName = GetSpellInfo(spellID)
-			if spellName then return spellName, tonumber(spellID) end
-		end
-	end
-	local spellName, _, _, _, _, _, spellID = GetSpellInfo(text)
-	if spellName then return spellName, spellID end
-	return text, nil
+	return nil, nil, "No spell with that name."
 end
 
 local function PlatesChanged()
@@ -332,7 +322,10 @@ local function TryAdd()
 		SetStatus(err or "Enter a spell name or spell ID.", true)
 		return
 	end
-	core:AddNewSpell(spellName, spellID)
+	if not core:AddNewSpell(spellName, spellID) then
+		SetStatus("No spell with that name or ID.", true)
+		return
+	end
 	selected = spellName
 	spellEdit:SetText("")
 	spellEdit:ClearFocus()

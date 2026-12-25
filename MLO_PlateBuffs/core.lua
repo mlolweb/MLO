@@ -324,6 +324,58 @@ function core:LibNameplates_ThreatChange(event, plate, threatSit)
 	end
 end
 
+local function SpellIDFromLink(link)
+	if type(link) ~= "string" then return nil end
+	return tonumber(link:match("spell:(%d+)"))
+end
+
+function core:LookupSpell(text)
+	if type(text) ~= "string" then
+		if type(text) == "number" then text = tostring(text) else return nil end
+	end
+	text = text:match("^%s*(.-)%s*$") or ""
+	if text == "" then return nil end
+
+	local asNum = tonumber(text)
+	if asNum then
+		local spellID = math.floor(asNum)
+		if spellID < 1 or spellID ~= asNum then return nil end
+		local spellName = GetSpellInfo(spellID)
+		if spellName then return spellName, spellID end
+		return nil
+	end
+
+	local linkID = SpellIDFromLink(text) or (GetSpellLink and SpellIDFromLink(GetSpellLink(text)))
+	if linkID then
+		local spellName = GetSpellInfo(linkID)
+		if spellName then return spellName, linkID end
+	end
+
+	local spellName = GetSpellInfo(text)
+	if not spellName then return nil end
+	local spellID = GetSpellLink and SpellIDFromLink(GetSpellLink(spellName))
+	return spellName, spellID
+end
+
+function core:PruneInvalidSpells()
+	if not P or type(P.spellOpts) ~= "table" then return end
+	if type(P.ignoreDefaultSpell) ~= "table" then P.ignoreDefaultSpell = {} end
+	local name, data
+	for name, data in pairs(P.spellOpts) do
+		local spellID = type(data) == "table" and data.spellID or nil
+		local ok = false
+		if type(spellID) == "number" and GetSpellInfo(spellID) then
+			ok = true
+		elseif type(name) == "string" and GetSpellInfo(name) then
+			ok = true
+		end
+		if not ok then
+			P.spellOpts[name] = nil
+			P.ignoreDefaultSpell[name] = nil
+		end
+	end
+end
+
 function core:RestoreDisabledDefaults()
 	if not P then return end
 	local defs = self.defaultSettings and self.defaultSettings.profile and self.defaultSettings.profile.spellOpts
@@ -379,7 +431,14 @@ function core:HaveSpellOpts(spellName, spellID)
 end
 
 function core:AddNewSpell(spellName, spellID)
-	if not P then return end
+	if not P then return false end
+	local lookedName, lookedID = self:LookupSpell(spellID or spellName)
+	if not lookedName and spellName then
+		lookedName, lookedID = self:LookupSpell(spellName)
+	end
+	if not lookedName then return false end
+	spellName = lookedName
+	if lookedID then spellID = lookedID end
 	if type(P.spellOpts) ~= "table" then P.spellOpts = {} end
 	if type(P.ignoreDefaultSpell) ~= "table" then P.ignoreDefaultSpell = {} end
 	P.ignoreDefaultSpell[spellName] = nil
@@ -390,6 +449,7 @@ function core:AddNewSpell(spellName, spellID)
 		cur.spellID = spellID
 	end
 	if self.SpellsChanged then self:SpellsChanged() end
+	return true
 end
 
 function core:RemoveSpell(spellName)

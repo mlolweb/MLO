@@ -2,7 +2,7 @@
 ## Title: MLO |cff69ccf0PlateBuffs|r
 ## Notes: Nameplate buffs and debuffs for MLO (LoadOnDemand).
 ## Author: Sorcher @ Icecrown
-## Version: 1.0
+## Version: 1.1
 ## Dependencies: MLO
 ## LoadOnDemand: 1
 ## OptionalDeps: LibSharedMedia-3.0, Masque
