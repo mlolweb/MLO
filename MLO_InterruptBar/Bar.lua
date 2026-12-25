@@ -246,8 +246,16 @@ end
 local function SortList()
 	local list, n, _, t = {}, 0
 	for _, t in pairs(active) do
-		n = n + 1
-		list[n] = t
+		local show = true
+		if not t.test and IB.Duel and IB.Duel.Active and IB.Duel.Active() then
+			show = IB.Duel.Shows(t.guid, t.owner, t.name)
+		end
+		if show then
+			n = n + 1
+			list[n] = t
+		elseif t.icon then
+			t.icon:Hide()
+		end
 	end
 	table.sort(list, function(a, b)
 		if a.sort == b.sort then
@@ -351,7 +359,7 @@ local function Arm(t)
 	EnsureTicker()
 end
 
-function Bar.Start(guid, spellId, duration, isTest)
+function Bar.Start(guid, spellId, duration, isTest, name, owner)
 	if not P or not P:IsRunning() or not bar then return end
 	spellId = tonumber(spellId)
 	duration = tonumber(duration)
@@ -377,6 +385,8 @@ function Bar.Start(guid, spellId, duration, isTest)
 	t.start = Now()
 	t.duration = duration
 	t.sort = sort
+	t.name = name
+	t.owner = owner or guid
 	Arm(t)
 	Bar.Layout()
 end

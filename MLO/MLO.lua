@@ -1,7 +1,7 @@
 -- MLO - MLO.lua: hub bootstrap and public window API
 -- Created by Sorcher @ Icecrown
 -- Single source of truth for hub + feature versions (bump via tools\01_MLO_feature_version_update.ps1).
-local FeatureVersions = { hub="1.0", chatfilter="1.3", extrasettings="1.1", icdtracker="1.0", fasterkeypress="1.0", interruptbar="1.0", nameplates="1.1", platebuffs="1.0", totembar="1.0" }
+local FeatureVersions = { hub="1.0", chatfilter="1.3", extrasettings="1.1", icdtracker="1.0", fasterkeypress="1.0", interruptbar="1.1", nameplates="1.1", platebuffs="1.0", totembar="1.0" }
 local ADDON, ns = ...
 local MLO, U, Events = ns.MLO, ns.Util, ns.Events
 

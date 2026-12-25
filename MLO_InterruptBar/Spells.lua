@@ -169,15 +169,21 @@ function IB.AnchorPoint(grow)
 	return "TOPLEFT"
 end
 
-function IB.IsHostileCaster(flags)
+function IB.IsPlayerCaster(flags)
 	flags = tonumber(flags)
 	if not flags then return false end
-	if band(flags, HOSTILE) == 0 then return false end
 	if band(flags, TYPE_PLAYER) ~= 0 then return true end
 	if band(flags, PET_OR_GUARDIAN) ~= 0 and band(flags, CONTROL_PLAYER) ~= 0 then
 		return true
 	end
 	return false
+end
+
+function IB.IsHostileCaster(flags)
+	flags = tonumber(flags)
+	if not flags then return false end
+	if band(flags, HOSTILE) == 0 then return false end
+	return IB.IsPlayerCaster(flags)
 end
 
 -- Slot offset from the bar's top-left. +x right, -y down. index and count are 1-based.
@@ -517,9 +523,13 @@ local CAST_DONE = {
 	SPELL_MISSED = true,
 }
 
-function IB.AcceptCast(subevent, srcFlags, spellId, db)
+function IB.AcceptCast(subevent, srcFlags, spellId, db, allowFriendly)
 	if not CAST_DONE[subevent] then return nil end
-	if not IB.IsHostileCaster(srcFlags) then return nil end
+	if allowFriendly then
+		if not IB.IsPlayerCaster(srcFlags) then return nil end
+	elseif not IB.IsHostileCaster(srcFlags) then
+		return nil
+	end
 	local id = IB.Primary(spellId)
 	if not id or type(db) ~= "table" or type(db.spells) ~= "table" then return nil end
 	local rec = db.spells[id]

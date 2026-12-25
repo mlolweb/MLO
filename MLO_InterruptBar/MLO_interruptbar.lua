@@ -128,6 +128,7 @@ function def:OnEnable()
 end
 
 function def:OnDisable()
+	if IB.Duel then IB.Duel.Disable() end
 	if IB.Bar then IB.Bar.Disable() end
 end
 
