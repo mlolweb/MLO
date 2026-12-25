@@ -517,10 +517,10 @@ end
 -- Russian: count real Cyrillic letters (UTF-8 U+0400–04FF). Need enough
 -- letters that a single pasted glyph cannot false-trigger.
 --
--- Latin / French / Bulgarian / Hungarian / Lithuanian / Iranian / Turkish: share
--- the Latin alphabet with English. A message matches only when it contains two
--- or more distinct lexicon words, so one casual word ("hola", "bonjour", "szia",
--- "labas", "salam", "merhaba") is kept.
+-- Latin / French / Bulgarian / Hungarian / Lithuanian / Iranian / Turkish /
+-- Czech+Slovak: share the Latin alphabet with English. A message matches only
+-- when it contains two or more distinct lexicon words, so one casual word
+-- ("hola", "bonjour", "szia", "labas", "salam", "merhaba", "ahoj") is kept.
 ---------------------------------------------------------------------------
 local RU_MIN_LETTERS = 3
 local RU_MIN_RATIO = 0.35 -- of letters that are Cyrillic, when mixed
@@ -600,33 +600,43 @@ local function FoldLatAm(s)
 			[0xB6] = "o", [0x96] = "o", -- öÖ (Hungarian)
 			[0xBA] = "u", [0x9A] = "u", [0xB9] = "u", [0x99] = "u",
 			[0xBB] = "u", [0x9B] = "u", [0xBC] = "u", [0x9C] = "u",
+			[0xBD] = "y", [0x9D] = "y", -- ýÝ (Czech / Slovak)
 			[0xB1] = "n", [0x91] = "n",
 			[0xA7] = "c", [0x87] = "c",
 		}
 		return map[b2] or " "
 	end)
-	-- Latin Extended-A (C4): Lithuanian ąčęėį, Turkish ğğıİ
+	-- Latin Extended-A (C4): Lithuanian ąčęėį, Turkish ğğıİ, Czech/Slovak ďěľĺ
 	s = gsub(s, "\196[\128-\191]", function(ch)
 		local b2 = string.byte(ch, 2)
 		local map = {
 			[0x85] = "a", [0x84] = "a", -- ąĄ
 			[0x8D] = "c", [0x8C] = "c", -- čČ
+			[0x8F] = "d", [0x8E] = "d", -- ďĎ
+			[0x9B] = "e", [0x9A] = "e", -- ěĚ
 			[0x99] = "e", [0x98] = "e", -- ęĘ
 			[0x97] = "e", [0x96] = "e", -- ėĖ
 			[0x9F] = "g", [0x9E] = "g", -- ğĞ (Turkish)
 			[0xAF] = "i", [0xAE] = "i", -- įĮ
 			[0xB1] = "i", [0xB0] = "i", -- ıİ (Turkish)
+			[0xBE] = "l", [0xBD] = "l", -- ľĽ
+			[0xBA] = "l", [0xB9] = "l", -- ĺĹ
 		}
 		return map[b2] or " "
 	end)
-	-- Latin Extended-A (C5): Hungarian őű, Lithuanian šųūž, Turkish ş
+	-- Latin Extended-A (C5): Hungarian őű, Lithuanian šųūž, Turkish ş, Czech/Slovak ňťůřŕ
 	s = gsub(s, "\197[\128-\191]", function(ch)
 		local b2 = string.byte(ch, 2)
 		local map = {
+			[0x88] = "n", [0x87] = "n", -- ňŇ
 			[0x91] = "o", [0x90] = "o", -- őŐ
 			[0x9F] = "s", [0x9E] = "s", -- şŞ (Turkish)
+			[0x99] = "r", [0x98] = "r", -- řŘ
+			[0x95] = "r", [0x94] = "r", -- ŕŔ
 			[0xB1] = "u", [0xB0] = "u", -- űŰ
+			[0xAF] = "u", [0xAE] = "u", -- ůŮ
 			[0xA1] = "s", [0xA0] = "s", -- šŠ
+			[0xA5] = "t", [0xA4] = "t", -- ťŤ
 			[0xB3] = "u", [0xB2] = "u", -- ųŲ
 			[0xAB] = "u", [0xAA] = "u", -- ūŪ
 			[0xBE] = "z", [0xBD] = "z", -- žŽ
@@ -905,6 +915,42 @@ local TR_WEIGHT = {
 	merhaba = 1, selam = 1,
 }
 
+-- Czech / Slovak recruitment spam (often written without háčky: hrace, pondeli).
+-- Skip one-off greetings ("ahoj", "cau", "nazdar").
+local CS_WEIGHT = {
+	gilda = 3, gildy = 3, gilde = 2, guilda = 2,
+	hleda = 3, hledame = 3, hledaji = 3, hledam = 2,
+	hlada = 3, hladame = 3, hladaju = 3, hladam = 2,
+	hrace = 3, hraci = 3, hracu = 3, hracov = 3, hrac = 2,
+	aktivni = 2, aktivnich = 2, aktivny = 2, aktivnych = 2,
+	pohodovy = 3, pohodova = 2, pohodove = 2, pohoda = 2,
+	kolektiv = 2, kolektivu = 2,
+	nutnosti = 3, nutnost = 2, nutnostou = 2,
+	potrebujeme = 3, potrebuju = 2, potrebujem = 2,
+	prijmeme = 3, prijmame = 3, prijmout = 2,
+	clenove = 3, cleny = 2, clenu = 2, clenov = 2,
+	raidy = 2, raidu = 2,
+	dny = 2,
+	pondeli = 2, utery = 2, streda = 2, ctvrtek = 2, patek = 2, sobota = 2, nedele = 2,
+	pondelok = 2, utorok = 2, stvrtok = 2, piatok = 2, nedela = 2,
+	cesky = 3, ceska = 3, ceske = 2, cesko = 3, cesi = 3,
+	slovensky = 3, slovenska = 3, slovenske = 2, slovensko = 3, slovaci = 3,
+	cz = 2, sk = 2, czsk = 3,
+	jsme = 2, jsem = 2, jsou = 2, jste = 2, mame = 2, muzete = 2, muzeme = 2, muzes = 2,
+	sme = 1, mozete = 2, mozeme = 2,
+	prosim = 2, dekuji = 2, diky = 2, dakujem = 2,
+	napiste = 2, ozvete = 2,
+	pripojte = 3, pripojit = 2,
+	vitejte = 2, vitame = 2,
+	zkusenosti = 2, zkuseny = 2, zkuseni = 2, zkusene = 2, zkusenych = 2,
+	skuseny = 2, skuseni = 2, skusene = 2, skusenych = 2,
+	novy = 2, novych = 2,
+	kamaradi = 2, parta = 2,
+	vecer = 2, zitra = 2, tyden = 2,
+	hrajeme = 2, hraju = 2,
+	ahoj = 1, cau = 1, nazdar = 1,
+}
+
 local function WordListScore(folded, weights)
 	local score, hits = 0, 0
 	local seen = {}
@@ -966,6 +1012,10 @@ local function IsTurkishText(msg)
 	return IsWordListText(msg, TR_WEIGHT)
 end
 
+local function IsCzechText(msg)
+	return IsWordListText(msg, CS_WEIGHT)
+end
+
 local function IsLatinAmericaText(msg)
 	local raw = StripChatCodes(msg)
 	local cyr, latin = ScanScripts(raw)
@@ -1018,8 +1068,9 @@ local function LanguageBlocked(event, msg, channelLine, channelName)
 	local lt = Cfg("langLithuanian", false) and LanguageChannelEnabled("langLithuanian", channelKey)
 	local ir = Cfg("langIranian", false) and LanguageChannelEnabled("langIranian", channelKey)
 	local tr = Cfg("langTurkish", false) and LanguageChannelEnabled("langTurkish", channelKey)
+	local cs = Cfg("langCzech", false) and LanguageChannelEnabled("langCzech", channelKey)
 	local la = Cfg("langLatin", false) and LanguageChannelEnabled("langLatin", channelKey)
-	if not (ru or bg or fr or hu or lt or ir or tr or la) then return false end
+	if not (ru or bg or fr or hu or lt or ir or tr or cs or la) then return false end
 
 	-- One strip, one script scan, one fold, shared by every enabled language.
 	local raw = StripChatCodes(msg)
@@ -1032,7 +1083,7 @@ local function LanguageBlocked(event, msg, channelLine, channelName)
 	end
 
 	local folded
-	if bg or fr or hu or lt or ir or tr or la then
+	if bg or fr or hu or lt or ir or tr or cs or la then
 		folded = FoldLatAm(raw)
 	end
 	if bg and WordListHit(folded, BG_WEIGHT) then return true, "Bulgarian" end
@@ -1041,6 +1092,7 @@ local function LanguageBlocked(event, msg, channelLine, channelName)
 	if lt and WordListHit(folded, LT_WEIGHT) then return true, "Lithuanian" end
 	if ir and WordListHit(folded, IR_WEIGHT) then return true, "Iranian" end
 	if tr and WordListHit(folded, TR_WEIGHT) then return true, "Turkish" end
+	if cs and WordListHit(folded, CS_WEIGHT) then return true, "Czech" end
 	if la then
 		local letters = (cyr or 0) + (latin or 0)
 		local mostlyCyr = (cyr or 0) >= RU_MIN_LETTERS and ((latin or 0) == 0 or (letters > 0 and (cyr / letters) >= RU_MIN_RATIO))
@@ -1058,6 +1110,7 @@ CF.IsHungarianText = IsHungarianText
 CF.IsLithuanianText = IsLithuanianText
 CF.IsIranianText = IsIranianText
 CF.IsTurkishText = IsTurkishText
+CF.IsCzechText = IsCzechText
 CF.IsLatinAmericaText = IsLatinAmericaText
 CF.LanguageChannelKey = LanguageChannelKey
 

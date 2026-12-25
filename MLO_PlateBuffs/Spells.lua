@@ -163,7 +163,10 @@ local function ResolveInput(text)
 end
 
 local function PlatesChanged()
-	if core.running then
+	if not core.running then return end
+	if core.RefreshAuraDisplay then
+		core:RefreshAuraDisplay()
+	else
 		core:ResetAllPlateIcons()
 		core:ShowAllKnownSpells()
 	end
@@ -335,7 +338,9 @@ local function TryAdd()
 	spellEdit:ClearFocus()
 	SetStatus(nil, false)
 	Spells.Refresh()
-	if core.running then core:UpdateAllPlates() end
+	if core.running then
+		if core.RefreshAuraDisplay then core:RefreshAuraDisplay() else core:UpdateAllPlates() end
+	end
 	if not scrollBar then return end
 	local names = Listed()
 	local i

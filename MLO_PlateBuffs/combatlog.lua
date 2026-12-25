@@ -314,6 +314,67 @@ local function CollectAuras(unitID, GUID, filter)
 	end
 end
 
+local function ShowMode(value)
+	return tonumber(value) or value
+end
+
+local function CachedAuraAllowed(rec)
+	if not rec then return false end
+	if rec.debuffType == "Interrupt" then
+		return P.showInterrupts and true or false
+	end
+	local defaultShow = ShowMode(rec.isDebuff and P.defaultDebuffShow or P.defaultBuffShow)
+	if defaultShow == 5 then return false end
+	local mine = rec.playerCast == 1 or rec.srcGUID == playerGUID
+	local spellOpts = core:HaveSpellOpts(rec.name, rec.sID)
+	if spellOpts and spellOpts.show and defaultShow ~= 4 then
+		local show = spellOpts.show
+		if show == 1 then return true end
+		if show == 2 then return mine end
+		if show == 4 or show == 5 then return true end
+		return false
+	end
+	return defaultShow == 1 or ((defaultShow == 2 or defaultShow == 4) and mine)
+end
+
+local function ScanUnitAuras(unit, scanned)
+	if not unit or not UnitExists(unit) or UnitIsUnit(unit, "player") then return end
+	if P.targetOnly and unit ~= "target" then return end
+	local guid = UnitGUID(unit)
+	if not guid then return end
+	core:CollectUnitInfo(unit)
+	scanned[guid] = true
+end
+
+-- Re-read auras that can be queried, drop cached auras the new filter hides, then rebuild the bars.
+function core:RefreshAuraDisplay()
+	if not self.running then return end
+	P = self.db and self.db.profile or P
+	if not P then return end
+	playerGUID = UnitGUID("player") or playerGUID
+	local scanned = {}
+	ScanUnitAuras("target", scanned)
+	ScanUnitAuras("mouseover", scanned)
+	ScanUnitAuras("focus", scanned)
+	local i
+	for i = 1, 4 do ScanUnitAuras("party" .. i, scanned) end
+	for i = 1, 40 do ScanUnitAuras("raid" .. i, scanned) end
+	if hasModernEngine then
+		for i = 1, 40 do ScanUnitAuras("nameplate" .. i, scanned) end
+	end
+	for guid, list in pairs(guidBuffs) do
+		if not scanned[guid] and type(list) == "table" then
+			for i = #list, 1, -1 do
+				if not CachedAuraAllowed(list[i]) then
+					table_remove(list, i)
+				end
+			end
+		end
+	end
+	if self.ResetAllPlateIcons then self:ResetAllPlateIcons() end
+	self:UpdateAllPlates()
+end
+
 function core:CollectUnitInfo(unitID)
 	if not unitID or UnitIsUnit(unitID, "player") then return end
 	if P.targetOnly and unitID ~= "target" then return end

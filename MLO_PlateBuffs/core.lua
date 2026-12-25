@@ -461,7 +461,9 @@ function core:ApplySetting(key)
 		self:Start()
 	elseif key == "targetOnly" then
 		self:OnTargetOnlyChanged()
-	elseif key == "abovePlayers" or key == "aboveNPC" or key == "aboveFriendly" or key == "aboveNeutral" or key == "aboveHostile" or key == "blacklistTotems" or key == "defaultBuffShow" or key == "defaultDebuffShow" then
+	elseif key == "defaultBuffShow" or key == "defaultDebuffShow" then
+		self:RefreshAuraDisplay()
+	elseif key == "abovePlayers" or key == "aboveNPC" or key == "aboveFriendly" or key == "aboveNeutral" or key == "aboveHostile" or key == "blacklistTotems" then
 		self:UpdateAllPlates()
 	elseif key == "iconSize" or key == "iconSize2" or key == "intervalX" or key == "intervalY" then
 		self:ResetIconSizes()

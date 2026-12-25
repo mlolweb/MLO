@@ -2,7 +2,7 @@
 ## Title: MLO |cff69ccf0Chat Filter|r
 ## Notes: Chat spam filters for MLO (LoadOnDemand).
 ## Author: Sorcher @ Icecrown
-## Version: 1.2
+## Version: 1.3
 ## Dependencies: MLO
 ## LoadOnDemand: 1
 ## X-Category: Utility
