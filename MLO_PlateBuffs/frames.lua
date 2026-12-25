@@ -732,8 +732,26 @@ end
 
 -- Points used to stack bar r onto bar r-1: honours Row Growth and keeps
 -- the horizontal alignment (LEFT/RIGHT/centre) of the user's bar anchor.
+local function BarAnchor()
+	return P.barAnchorPoint or "BOTTOM"
+end
+
+local function PlateAnchor()
+	return P.plateAnchorPoint or "TOP"
+end
+
+local function BarOffsetX()
+	return P.barOffsetX or 0
+end
+
+local function BarOffsetY()
+	if P.barOffsetY ~= nil then return P.barOffsetY end
+	return -2
+end
+
 local function GetStackPoints()
-	local side = string_match(P.barAnchorPoint, "LEFT$") or string_match(P.barAnchorPoint, "RIGHT$") or ""
+	local anchor = BarAnchor()
+	local side = string_match(anchor, "LEFT$") or string_match(anchor, "RIGHT$") or ""
 	if P.barGrowth == 1 then -- up
 		return "BOTTOM" .. side, "TOP" .. side
 	end
@@ -817,7 +835,7 @@ local function BuildPlateBars(plate, parentFrame)
 		buffBars[plate][1] = CreateBuffBar(parentFrame, plate)
 	end
 	buffBars[plate][1]:ClearAllPoints()
-	buffBars[plate][1]:SetPoint(P.barAnchorPoint, parentFrame, P.plateAnchorPoint, P.barOffsetX, P.barOffsetY)
+	buffBars[plate][1]:SetPoint(BarAnchor(), parentFrame, PlateAnchor(), BarOffsetX(), BarOffsetY())
 	buffBars[plate][1]:SetParent(parentFrame)
 
 	local barPoint, parentPoint = GetStackPoints()
@@ -1132,7 +1150,7 @@ function core:ResetBarPoint(barFrame, plate)
 	local parentFrame = plate.PB_parentFrame or plate
 	barFrame:ClearAllPoints()
 	barFrame:SetParent(parentFrame)
-	barFrame:SetPoint(P.barAnchorPoint, parentFrame, P.plateAnchorPoint, P.barOffsetX, P.barOffsetY)
+	barFrame:SetPoint(BarAnchor(), parentFrame, PlateAnchor(), BarOffsetX(), BarOffsetY())
 end
 
 -- Reset all icon sizes. Called when user changes settings.

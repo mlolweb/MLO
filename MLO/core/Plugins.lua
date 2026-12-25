@@ -67,6 +67,9 @@ local function Initialize(P)
 		rec.enabled = st.pendingEnabled
 		st.pendingEnabled = nil
 	end
+	if type(P.defaults) == "table" then
+		U.CopyDefaults(rec.settings, P.defaults)
+	end
 	P.db = rec.settings
 	st.initialized = true
 	if type(P.OnInitialize) == "function" then U.SafeCall(P.OnInitialize, P) end
@@ -263,6 +266,9 @@ function Plugins.OnProfileChanged()
 		local st = state[P]
 		if st.initialized then
 			local rec = Record(P)
+			if type(P.defaults) == "table" then
+				U.CopyDefaults(rec.settings, P.defaults)
+			end
 			P.db = rec.settings
 			local want = rec.enabled and true or false
 			if st.running then

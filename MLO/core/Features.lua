@@ -234,10 +234,7 @@ function Features.ValidateDisplayName(id, name)
 	if not name:match("^[%w%s%-]+$") then
 		return nil, "Use letters, numbers, spaces and hyphens only."
 	end
-	local orig = Features.OriginalName(id)
-	if strlower(name) == strlower(orig) then
-		return orig
-	end
+	-- Case-only edits are real renames, including against the original or current name.
 	if NameTaken(id, name) then
 		return nil, "That name is already used by another feature."
 	end

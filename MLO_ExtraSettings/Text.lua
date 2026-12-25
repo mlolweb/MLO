@@ -37,7 +37,11 @@ local function ApplyZoneText()
 	end
 end
 
+local actionTextHooked
+local applyingActionText
 local function ApplyActionText()
+	if applyingActionText then return end
+	applyingActionText = true
 	local hideHot = ES.IsRunning() and ES.Get("HideKeybindText")
 	local hideMacro = ES.IsRunning() and ES.Get("HideMacroText")
 	local function patch(btn)
@@ -58,6 +62,15 @@ local function ApplyActionText()
 		patch(_G["MultiBarRightButton" .. i])
 		patch(_G["MultiBarLeftButton" .. i])
 	end
+	if not actionTextHooked and type(hooksecurefunc) == "function" and ActionButton_Update then
+		actionTextHooked = true
+		hooksecurefunc("ActionButton_Update", function()
+			if ES.IsRunning() and (ES.Get("HideKeybindText") or ES.Get("HideMacroText")) then
+				ApplyActionText()
+			end
+		end)
+	end
+	applyingActionText = nil
 end
 
 -- Combat text calls :Show on every hit, so a one-shot Hide does not stick.
@@ -178,9 +191,24 @@ function M.RegisterEvents(plug)
 	plug:RegisterEvent("ACTIONBAR_SLOT_CHANGED", function()
 		if ES.IsRunning() then ApplyActionText() end
 	end)
+	plug:RegisterEvent("ACTIONBAR_PAGE_CHANGED", function()
+		if ES.IsRunning() then ApplyActionText() end
+	end)
+	plug:RegisterEvent("UPDATE_BONUS_ACTIONBAR", function()
+		if ES.IsRunning() then ApplyActionText() end
+	end)
 	plug:RegisterEvent("MAIL_SHOW", function()
 		if ES.IsRunning() then ApplyFonts() end
 	end)
+	local function RefreshFonts()
+		if ES.IsRunning() then ApplyFonts() end
+	end
+	plug:RegisterEvent("QUEST_DETAIL", RefreshFonts)
+	plug:RegisterEvent("QUEST_PROGRESS", RefreshFonts)
+	plug:RegisterEvent("QUEST_COMPLETE", RefreshFonts)
+	plug:RegisterEvent("QUEST_GREETING", RefreshFonts)
+	plug:RegisterEvent("ITEM_TEXT_BEGIN", RefreshFonts)
+	plug:RegisterEvent("ITEM_TEXT_READY", RefreshFonts)
 end
 
 if M.RegisterEvents then ES.AddEventRegistrar(M.RegisterEvents) end

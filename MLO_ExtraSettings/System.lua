@@ -223,11 +223,27 @@ function M:Disable()
 	RestoreCombatPlates()
 end
 
+local function ReapplyWorldSettings()
+	if not ES.IsRunning() then return end
+	ApplyCVars()
+	ApplyViewport()
+end
+
 function M.RegisterEvents(plug)
 	plug:RegisterEvent("LOOT_OPENED", OnLootOpened)
 	plug:RegisterEvent("LOOT_CLOSED", OnLootClosed)
 	plug:RegisterEvent("PLAYER_REGEN_DISABLED", OnRegenDisabled)
 	plug:RegisterEvent("PLAYER_REGEN_ENABLED", OnRegenEnabled)
+	-- Login can apply CVars before the world camera/weather is ready; re-apply
+	-- when the player is actually in the world, then once more after settle.
+	plug:RegisterEvent("PLAYER_LOGIN", ReapplyWorldSettings)
+	plug:RegisterEvent("PLAYER_ENTERING_WORLD", function()
+		ReapplyWorldSettings()
+		if plug and plug.After then
+			plug:After(0.5, ReapplyWorldSettings)
+			plug:After(2, ReapplyWorldSettings)
+		end
+	end)
 end
 
 if MovieFrame then

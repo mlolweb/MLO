@@ -83,9 +83,36 @@ function ES.AddEventRegistrar(fn)
 end
 
 function ES.RegisterModuleEvents(plug)
+	-- One plugin owner can keep only one handler per event in the hub.
+	-- Fan in every module callback so later modules cannot wipe earlier ones.
+	local bags = {}
+	local proxy = setmetatable({}, {
+		__index = function(_, k)
+			if k == "RegisterEvent" then
+				return function(_, event, handler)
+					if type(event) ~= "string" or type(handler) ~= "function" then return end
+					local list = bags[event]
+					if not list then
+						list = {}
+						bags[event] = list
+					end
+					list[#list + 1] = handler
+				end
+			end
+			return plug[k]
+		end,
+	})
 	local i
 	for i = 1, #eventRegistrars do
-		ns.Util.SafeCall(eventRegistrars[i], plug)
+		ns.Util.SafeCall(eventRegistrars[i], proxy)
+	end
+	for event, list in pairs(bags) do
+		plug:RegisterEvent(event, function(owner, ev, ...)
+			local j
+			for j = 1, #list do
+				ns.Util.SafeCall(list[j], owner, ev, ...)
+			end
+		end)
 	end
 end
 

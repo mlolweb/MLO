@@ -682,6 +682,14 @@ function M.RegisterEvents(plug)
 			CheckFlightResume()
 		end
 	end)
+	plug:RegisterEvent("TRADE_SKILL_SHOW", function()
+		if ES.IsRunning() then ApplyProfessions() end
+	end)
+	plug:RegisterEvent("ADDON_LOADED", function(_, _, name)
+		if name == "Blizzard_TradeSkillUI" and ES.IsRunning() then
+			ApplyProfessions()
+		end
+	end)
 end
 
 if M.RegisterEvents then ES.AddEventRegistrar(M.RegisterEvents) end

@@ -16,6 +16,7 @@ local frame, header, side, content, hline, sline, sidebarPane, contentPane, bann
 local compactBtn
 local rows, catLabels = {}, {}
 local selected = "__general"
+local selectedFromFavorite = false
 local dirty = false
 local compact = false -- false | "drag" | "window"
 local compactOnToggle -- function called when compact header / button is clicked (drag mode)
@@ -39,6 +40,17 @@ end
 ---------------------------------------------------------------------------
 -- sidebar
 ---------------------------------------------------------------------------
+local function IsFavoriteId(id)
+	return ns.Features and ns.Features.IsFavorite and ns.Features.IsFavorite(id) and true or false
+end
+
+local function IsPrimaryRow(r)
+	if not r or r.id ~= selected then return false end
+	if not IsFavoriteId(r.id) then return true end
+	if selectedFromFavorite then return r.isFavoriteRow and true or false end
+	return not r.isFavoriteRow
+end
+
 local function CreateRow(parent)
 	local r = CreateFrame("Button", nil, parent)
 	r:SetHeight(ROW_H)
@@ -82,7 +94,7 @@ local function CreateRow(parent)
 	end)
 	r.switch:SetScript("OnLeave", T.HideTooltip)
 	r:SetScript("OnEnter", function(self)
-		if self.id ~= selected then self.bg:SetVertexColor(1, 1, 1, 0.05) end
+		if not IsPrimaryRow(self) then self.bg:SetVertexColor(1, 1, 1, 0.05) end
 		local tip = self.tip or ""
 		if self.updateTip and self.updateTip ~= "" then
 			if tip ~= "" then tip = tip .. "\n\n" .. self.updateTip else tip = self.updateTip end
@@ -90,7 +102,7 @@ local function CreateRow(parent)
 		if tip ~= "" then T.Tooltip(self, self.text:GetText(), tip) end
 	end)
 	r:SetScript("OnLeave", function(self)
-		if self.id ~= selected then self.bg:SetVertexColor(1, 1, 1, 0) end
+		if not IsPrimaryRow(self) then self.bg:SetVertexColor(1, 1, 1, 0) end
 		T.HideTooltip()
 	end)
 	r:SetScript("OnClick", function(self)
@@ -99,7 +111,7 @@ local function CreateRow(parent)
 			return
 		end
 		PlaySound("igMainMenuOptionCheckBoxOn")
-		Win.Select(self.id)
+		Win.Select(self.id, self.isFavoriteRow)
 	end)
 	r:SetScript("OnDragStart", function(self)
 		if self.isFavoriteRow then Win.BeginFavoriteDrag(self) end
@@ -120,9 +132,10 @@ local function PluginOn(id)
 end
 
 local function StyleRow(r)
-	local isSel = r.id == selected
-	if isSel then r.bar:Show() else r.bar:Hide() end
-	r.bg:SetVertexColor(1, 1, 1, isSel and 0.08 or 0)
+	local primary = IsPrimaryRow(r)
+	local linked = r.id == selected and not primary
+	if primary or linked then r.bar:Show() else r.bar:Hide() end
+	r.bg:SetVertexColor(1, 1, 1, primary and 0.08 or 0)
 	if r.isPlugin then
 		local on = PluginOn(r.id)
 		local present = true
@@ -144,7 +157,7 @@ local function StyleRow(r)
 		r.switch:Hide()
 		r.text:SetTextColor(unpack(C.text))
 	end
-	if isSel then r.text:SetTextColor(1, 1, 1) end
+	if primary then r.text:SetTextColor(1, 1, 1) end
 end
 
 local function VersionKeyForRow(id, isPlugin)
@@ -951,11 +964,16 @@ function Win.TryRestoreAfterReload()
 	Win.Open(page, tab)
 end
 
-function Win.Select(id)
+function Win.Select(id, fromFavorite)
 	if not frame then return end
 	local a = Adapter(id)
 	if not a then id = "__general"; a = ns.Pages.General end
 	selected = id
+	if fromFavorite ~= nil then
+		selectedFromFavorite = fromFavorite and true or false
+	else
+		selectedFromFavorite = IsFavoriteId(id)
+	end
 	if ns.db then
 		ns.db.global.window.lastPage = id
 		if ns.Renderer and ns.Renderer.GetActiveTabId then

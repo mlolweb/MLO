@@ -71,8 +71,18 @@ function core:Profile()
 	return self.db and self.db.profile
 end
 
+local function FillDefaults(settings)
+	local defs = core.defaultSettings and core.defaultSettings.profile
+	local MLO = _G.MLO
+	local ns = MLO and MLO.GetNamespace and MLO.GetNamespace()
+	local copy = ns and ns.Util and ns.Util.CopyDefaults
+	if type(settings) ~= "table" or type(defs) ~= "table" or type(copy) ~= "function" then return end
+	copy(settings, defs)
+end
+
 function core:BindProfile(settings)
 	if type(settings) ~= "table" then settings = {} end
+	FillDefaults(settings)
 	self.db = self.db or {}
 	self.db.profile = settings
 	db = self.db

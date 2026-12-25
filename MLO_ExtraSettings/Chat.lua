@@ -415,19 +415,88 @@ hooksecurefunc("SetItemRef", function(link, text, button)
 	if name then InviteUnit(name) end
 end)
 
+-- StartSizing captures the mouse on ChatFrame1, so the tab often never sees
+-- OnDragStop / OnMouseUp. Watch the button and always stop sizing on release.
 local resizeHooked
+local easySizing
+local easyWatch
+
+local function StopEasyResize()
+	if not easySizing then
+		if easyWatch then easyWatch:Hide() end
+		return
+	end
+	local f = _G.ChatFrame1
+	easySizing = nil
+	if f and f.StopMovingOrSizing then
+		f:StopMovingOrSizing()
+	end
+	if f and type(FCF_SavePositionAndDimensions) == "function" then
+		pcall(FCF_SavePositionAndDimensions, f)
+	end
+	if easyWatch then easyWatch:Hide() end
+end
+
+local function StartEasyWatch()
+	if not easyWatch then
+		easyWatch = CreateFrame("Frame")
+		easyWatch:Hide()
+		easyWatch:SetScript("OnUpdate", function()
+			if not easySizing then
+				easyWatch:Hide()
+				return
+			end
+			if type(IsMouseButtonDown) == "function" and not IsMouseButtonDown("LeftButton") then
+				StopEasyResize()
+			end
+		end)
+	end
+	easyWatch:Show()
+end
+
+local function BeginEasyResize()
+	if not ES.IsRunning() or not ES.Get("UseEasyChatResizing") then return end
+	local f = _G.ChatFrame1
+	if not f or not f.isLocked then return end
+	if easySizing then return end
+	easySizing = true
+	if f.SetResizable then f:SetResizable(true) end
+	f:StartSizing("TOP")
+	StartEasyWatch()
+end
+
+local function AddFrameScript(frame, script, fn, allowSet)
+	if not frame or not fn then return end
+	local existing = frame.GetScript and frame:GetScript(script)
+	if existing and frame.HookScript then
+		frame:HookScript(script, fn)
+	elseif allowSet and frame.SetScript then
+		frame:SetScript(script, fn)
+	end
+end
+
 local function SetupEasyResize()
 	if resizeHooked then return end
+	local tab = _G.ChatFrame1Tab
+	local f = _G.ChatFrame1
+	if not tab or not f then return end
 	resizeHooked = true
-	local tab = _G["ChatFrame1Tab"]
-	if not tab then return end
-	tab:HookScript("OnDragStart", function(self)
-		if not ES.IsRunning() or not ES.Get("UseEasyChatResizing") then return end
-		local f = ChatFrame1
-		if f and f.isLocked then
-			f:StartSizing("TOP")
-		end
-	end)
+	AddFrameScript(tab, "OnMouseDown", function(_, button)
+		if button == "LeftButton" then BeginEasyResize() end
+	end, true)
+	AddFrameScript(tab, "OnDragStart", function()
+		BeginEasyResize()
+	end, true)
+	AddFrameScript(tab, "OnMouseUp", function(_, button)
+		if button == "LeftButton" then StopEasyResize() end
+	end, true)
+	AddFrameScript(tab, "OnDragStop", function()
+		StopEasyResize()
+	end, true)
+	-- Do not replace ChatFrame1 scripts; the mouse-up watcher covers capture loss.
+	AddFrameScript(f, "OnMouseUp", function(_, button)
+		if button == "LeftButton" then StopEasyResize() end
+	end, false)
 end
 
 local recentHooked
@@ -667,6 +736,7 @@ function M:Enable()
 end
 
 function M:Disable()
+	StopEasyResize()
 	ApplyCombatLogTab(true)
 	ApplyChatButtons(true)
 	ApplyFontSizes()
