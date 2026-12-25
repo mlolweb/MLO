@@ -133,11 +133,15 @@ end
 local function ApplyVersionMark(r, width)
 	local key = VersionKeyForRow(r.id, r.isPlugin)
 	local remote = nil
-	if key and ns.VersionSync and ns.VersionSync.HasUpdate and ns.VersionSync.HasUpdate(key) then
-		remote = ns.VersionSync.GetRemoteVersion(key)
+	if key and ns.VersionSync and ns.VersionSync.HasUpdate then
+		local ok, has = pcall(ns.VersionSync.HasUpdate, key)
+		if ok and has and ns.VersionSync.GetRemoteVersion then
+			local okRemote, ver = pcall(ns.VersionSync.GetRemoteVersion, key)
+			if okRemote then remote = ver end
+		end
 	end
 	local shift = 0
-	if remote and remote ~= "" then
+	if type(remote) == "string" and remote ~= "" and r.up and r.icon then
 		r.up:Show()
 		r.icon:ClearAllPoints()
 		r.icon:SetPoint("LEFT", 24, 0)
@@ -664,6 +668,9 @@ function Win.Select(id)
 	StyleAllRows()
 	ns.Renderer.Render(a)
 	UpdateBanner()
+	if id and ns.VersionSync and ns.VersionSync.MarkSeen then
+		pcall(ns.VersionSync.MarkSeen, id)
+	end
 	MLO:SendMessage("MLO_WindowPage", selected)
 end
 
@@ -808,6 +815,10 @@ end
 
 function Win.OnVersionsChanged()
 	if not frame then return end
+	-- A notice that arrives while this page is open has been seen.
+	if frame:IsShown() and selected and ns.VersionSync and ns.VersionSync.MarkSeen then
+		pcall(ns.VersionSync.MarkSeen, selected)
+	end
 	Win.RefreshSidebar()
 	if ns.Renderer and ns.Renderer.RefreshVersion then
 		ns.Renderer.RefreshVersion()

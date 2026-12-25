@@ -154,7 +154,7 @@ function R.Init(parentPane)
 	header.updateBtn:SetScript("OnClick", function()
 		local key = VersionPageKey(current)
 		local remote = key and ns.VersionSync and ns.VersionSync.GetRemoteVersion and ns.VersionSync.GetRemoteVersion(key)
-		if not remote or remote == "" then return end
+		if type(remote) ~= "string" or remote == "" then return end
 		PlaySound("igMainMenuOptionCheckBoxOn")
 		if W.ShowVersionDownload then W.ShowVersionDownload(remote) end
 	end)
@@ -286,10 +286,24 @@ function R.UpdateHeader()
 	header.version:SetText(v)
 	local key = VersionPageKey(a)
 	local remote = nil
-	if key and ns.VersionSync and ns.VersionSync.HasUpdate and ns.VersionSync.HasUpdate(key) then
-		remote = ns.VersionSync.GetRemoteVersion(key)
+	local showUpdate = false
+	if key and ns.VersionSync then
+		local ok, shown = pcall(function()
+			if ns.VersionSync.ShowHeaderUpdate then
+				return ns.VersionSync.ShowHeaderUpdate(key)
+			end
+			if ns.VersionSync.HasUpdate then
+				return ns.VersionSync.HasUpdate(key)
+			end
+			return false
+		end)
+		showUpdate = ok and shown and true or false
 	end
-	if remote and remote ~= "" and header.updateBtn then
+	if showUpdate and ns.VersionSync and ns.VersionSync.GetRemoteVersion then
+		local okRemote, ver = pcall(ns.VersionSync.GetRemoteVersion, key)
+		if okRemote then remote = ver end
+	end
+	if type(remote) == "string" and remote ~= "" and header.updateBtn then
 		header.updateBtn.remote = remote
 		header.updateBtn:Show()
 	elseif header.updateBtn then

@@ -14,6 +14,7 @@ local SEND_GAP = 0.5
 local JOIN_RETRY = 1.5
 local CHECK_EVERY = 10
 local ANNOUNCE_COOLDOWN = 20
+local READY_WAIT = 2
 local DOWNLOAD_URL = "https://www.curseforge.com/wow/addons/mlo"
 
 -- Stable wire IDs. Independent of sidebar / catalog order.
@@ -30,9 +31,11 @@ local WIRE = {
 }
 
 local idToKey = {}
+local keyKnown = {}
 local wireIndex
 for wireIndex = 1, #WIRE do
 	idToKey[WIRE[wireIndex].id] = WIRE[wireIndex].key
+	keyKnown[WIRE[wireIndex].key] = true
 end
 
 local frame
@@ -50,19 +53,25 @@ local pendingWorld = false
 local awaitingWorld = false
 local replyAt = nil
 local remoteNewer = {}
+local seenNotice = {}
 local unknownIds = {}
 local newFeature = false
+local noticesLoaded = false
+local versionGreater
 local seenPayload = {}
 local joining = false
 local hiding = false
+local listenerReady = false
+local joinedAt = nil
 local enteredWorld = false
 local sawFrame = false
 local hiddenId = nil
 local rejoinWait = 0
 
 local function featureKey(id)
-	if id == "__general" then return "hub" end
+	if id == "__general" or id == "hub" then return "hub" end
 	if type(id) ~= "string" or id == "" then return nil end
+	if not keyKnown[id] then return nil end
 	return id
 end
 
@@ -70,16 +79,43 @@ function VS.GetDownloadUrl()
 	return DOWNLOAD_URL
 end
 
+-- Devmode calls this after it joins MLOv1 so the ready ping is not sent too early.
+function VS.ListenerReady()
+	listenerReady = true
+end
+
+local function localVersion(key)
+	local fv = MLO and MLO.FeatureVersions
+	local ver = fv and fv[key]
+	if type(ver) ~= "string" or ver == "" then return nil end
+	return ver
+end
+
+local function liveNotice(key)
+	if not key or not keyKnown[key] then return nil end
+	local localVer = localVersion(key)
+	if not localVer then return nil end
+	local ver = remoteNewer[key]
+	if type(ver) ~= "string" or ver == "" then return nil end
+	if not versionGreater or not versionGreater(ver, localVer) then return nil end
+	return ver
+end
+
+-- Sidebar arrow: update exists and this page has not been opened for that remote version.
 function VS.HasUpdate(id)
 	local key = featureKey(id)
-	if not key then return false end
-	return remoteNewer[key] ~= nil
+	local ver = liveNotice(key)
+	if not ver then return false end
+	return seenNotice[key] ~= ver
 end
 
 function VS.GetRemoteVersion(id)
-	local key = featureKey(id)
-	if not key then return nil end
-	return remoteNewer[key]
+	return liveNotice(featureKey(id))
+end
+
+-- Page button stays until the installed MLO versions catch up.
+function VS.ShowHeaderUpdate(id)
+	return liveNotice(featureKey(id)) ~= nil
 end
 
 function VS.HasNewFeature()
@@ -182,7 +218,7 @@ local function splitVersion(text)
 	return parts
 end
 
-local function versionGreater(remote, localVer)
+versionGreater = function(remote, localVer)
 	local remoteParts = splitVersion(remote)
 	local localParts = splitVersion(localVer)
 	if not remoteParts or not localParts then return false end
@@ -214,22 +250,167 @@ end
 
 local function notifyUI()
 	if ns.Window and ns.Window.OnVersionsChanged then
-		ns.Window.OnVersionsChanged()
+		pcall(ns.Window.OnVersionsChanged)
 		return
 	end
 	if ns.Renderer and ns.Renderer.RefreshVersion then
-		ns.Renderer.RefreshVersion()
+		pcall(ns.Renderer.RefreshVersion)
 	end
 end
 
+local function noticesDB()
+	if not ns.db or type(ns.db.global) ~= "table" then return nil end
+	local g = ns.db.global
+	if type(g.versionNotices) ~= "table" then
+		g.versionNotices = {}
+	end
+	return g.versionNotices
+end
+
+local function installedString()
+	local parts = {}
+	local i
+	for i = 1, #WIRE do
+		local ver = localVersion(WIRE[i].key)
+		if ver and validVersion(ver) then
+			parts[#parts + 1] = tostring(WIRE[i].id) .. ":" .. ver
+		end
+	end
+	return table.concat(parts, "#")
+end
+
+local function mapString(map)
+	local parts = {}
+	local i
+	for i = 1, #WIRE do
+		local ver = map[WIRE[i].key]
+		if type(ver) == "string" and validVersion(ver) then
+			parts[#parts + 1] = tostring(WIRE[i].id) .. ":" .. ver
+		end
+	end
+	return table.concat(parts, "#")
+end
+
+local function parseVersionMap(text)
+	local map = {}
+	if type(text) ~= "string" or text == "" then return map end
+	local token
+	for token in string.gmatch(text, "[^#]+") do
+		local id, ver = parseToken(token)
+		local key = id and idToKey[id]
+		if key and ver then
+			map[key] = ver
+		end
+	end
+	return map
+end
+
+local function mergeHighest(dst, key, ver)
+	if not keyKnown[key] or type(ver) ~= "string" or not validVersion(ver) then return end
+	local prev = dst[key]
+	if not prev or versionGreater(ver, prev) then
+		dst[key] = ver
+	end
+end
+
+local function saveNotices()
+	local n = noticesDB()
+	if not n then return end
+	local visited, unknown = {}, {}
+	local key, ver, id
+	for key, ver in pairs(remoteNewer) do
+		if seenNotice[key] == ver then
+			visited[key] = ver
+		end
+	end
+	for id, ver in pairs(unknownIds) do
+		unknown[id] = ver
+	end
+	-- Two stable strings: what this copy has, and the highest versions heard on the wire.
+	n.installed = installedString()
+	n.broadcast = mapString(remoteNewer)
+	n.visited = visited
+	n.unknown = unknown
+	n.known = nil
+	n.seen = nil
+	n.newFeature = newFeature and true or nil
+	n.newFeatureSeen = nil
+end
+
+function VS.LoadNotices()
+	if noticesLoaded then return end
+	local n = noticesDB()
+	if not n then return end
+	noticesLoaded = true
+	remoteNewer = {}
+	seenNotice = {}
+	unknownIds = {}
+	newFeature = false
+	local heard = parseVersionMap(n.broadcast)
+	-- Older saves kept per-feature tables. Fold those into the broadcast map once.
+	if type(n.known) == "table" then
+		local key, ver
+		for key, ver in pairs(n.known) do
+			mergeHighest(heard, key, ver)
+		end
+	end
+	local visited = {}
+	if type(n.visited) == "table" then
+		visited = n.visited
+	elseif type(n.seen) == "table" then
+		visited = n.seen
+	end
+	local key, ver
+	for key, ver in pairs(heard) do
+		local localVer = localVersion(key)
+		if keyKnown[key] and type(ver) == "string" and localVer and versionGreater(ver, localVer) then
+			remoteNewer[key] = ver
+			if visited[key] == ver then
+				seenNotice[key] = ver
+			end
+		end
+	end
+	local unknown = n.unknown
+	if type(unknown) == "table" then
+		local id
+		for id, ver in pairs(unknown) do
+			id = tonumber(id)
+			if id and not idToKey[id] and type(ver) == "string" then
+				unknownIds[id] = ver
+				newFeature = true
+			end
+		end
+	end
+	-- A new copy of MLO changes the installed string. Notices that are no longer newer are dropped above.
+	saveNotices()
+end
+
+-- Opening the page hides the sidebar arrow. The page button stays until MLO is updated.
+function VS.MarkSeen(id)
+	VS.LoadNotices()
+	local key = featureKey(id)
+	if not key then return end
+	local ver = liveNotice(key)
+	if not ver or seenNotice[key] == ver then return end
+	seenNotice[key] = ver
+	saveNotices()
+	notifyUI()
+end
+
 local function consider(key, remoteVer)
-	local fv = MLO.FeatureVersions
-	local localVer = fv and fv[key]
-	if type(localVer) ~= "string" or localVer == "" then return false end
+	if not keyKnown[key] then return false end
+	local localVer = localVersion(key)
+	if not localVer then return false end
+	if type(remoteVer) ~= "string" then return false end
 	if not versionGreater(remoteVer, localVer) then return false end
 	local prev = remoteNewer[key]
 	if prev and not versionGreater(remoteVer, prev) then return false end
 	remoteNewer[key] = remoteVer
+	-- A newer broadcast brings the sidebar arrow back. The page button stays either way.
+	if seenNotice[key] ~= remoteVer then
+		seenNotice[key] = nil
+	end
+	saveNotices()
 	return true
 end
 
@@ -272,6 +453,7 @@ end
 
 function VS.Ingest(msg, sender)
 	if isSelf(sender) then return false end
+	VS.LoadNotices()
 	local list = parseAnnounce(msg)
 	if not list then return false end
 	local changed = false
@@ -287,6 +469,7 @@ function VS.Ingest(msg, sender)
 			-- A wire id this build does not know means a newer MLO added a feature.
 			unknownIds[id] = list[i][2]
 			newFeature = true
+			saveNotices()
 			changed = true
 		end
 	end
@@ -459,6 +642,9 @@ local function settleChannel()
 	local id = readChannelId()
 	if not id then return end
 	channelId = id
+	if not joinedAt then
+		joinedAt = (type(GetTime) == "function" and GetTime()) or 0
+	end
 	if hiddenId ~= id then
 		hideChannel()
 		hiddenId = id
@@ -498,6 +684,10 @@ local function pumpSend()
 		return
 	end
 	local now = (type(GetTime) == "function" and GetTime()) or 0
+	-- Hold the first ready ping briefly so Devmode can join and hear it.
+	if pendingReady and not listenerReady then
+		if not joinedAt or (now - joinedAt) < READY_WAIT then return end
+	end
 	if now - lastSendAt < SEND_GAP then return end
 	local text = VS.BuildAnnounce()
 	if not text then
@@ -529,6 +719,7 @@ local function onNotice(...)
 	if notice == "YOU_LEFT" then
 		channelId = nil
 		hiddenId = nil
+		joinedAt = nil
 		forgetPeers()
 		pendingWorld = true
 		-- Rejoin later. Joining again from this notice can loop if hide left the channel.
@@ -607,11 +798,14 @@ end
 function VS.Start()
 	if running then return end
 	if type(CreateFrame) ~= "function" then return end
+	VS.LoadNotices()
 	running = true
 	forgetPeers()
 	pendingReady = true
 	pendingWorld = false
 	awaitingWorld = false
+	listenerReady = false
+	joinedAt = nil
 	installFilter()
 	installChannelListHook()
 	if not frame then frame = CreateFrame("Frame") end
@@ -640,6 +834,7 @@ function VS.Stop()
 	hiddenId = nil
 	joining = false
 	hiding = false
+	joinedAt = nil
 	if channelId and type(LeaveChannelByName) == "function" then
 		pcall(LeaveChannelByName, CHANNEL_NAME)
 	end
