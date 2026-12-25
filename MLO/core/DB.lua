@@ -17,6 +17,11 @@ local defaults = {
 			loginMessage = true,
 		},
 		plugins = {},
+		-- Per-profile window chrome: favorites and visual-only feature names.
+		ui = {
+			favorites = {},
+			displayNames = {},
+		},
 	},
 	global = {
 		window = {

@@ -7,7 +7,7 @@ local Win = {}
 ns.Window = Win
 
 local C = T.colors
-local type, ipairs, pairs, sort, tinsert, unpack = type, ipairs, pairs, table.sort, table.insert, unpack
+local type, ipairs, sort, tinsert, unpack = type, ipairs, table.sort, table.insert, unpack
 
 local WIDTH, HEIGHT, HEADER_H, SIDEBAR_W, ROW_H = 780, 520, 40, 200, 26
 local COMPACT_H = HEADER_H + 4
@@ -98,34 +98,44 @@ local function CreateRow(parent)
 	return r
 end
 
+local function PluginOn(id)
+	local on = ns.Features and ns.Features.IsEnabled and ns.Features.IsEnabled(id)
+	if on == nil then
+		local P = ns.Plugins.Find(id)
+		on = P and P:IsEnabled()
+	end
+	return on and true or false
+end
+
 local function StyleRow(r)
 	local isSel = r.id == selected
 	if isSel then r.bar:Show() else r.bar:Hide() end
 	r.bg:SetVertexColor(1, 1, 1, isSel and 0.08 or 0)
 	if r.isPlugin then
-		local on = ns.Features and ns.Features.IsEnabled and ns.Features.IsEnabled(r.id)
-		if on == nil then
-			local P = ns.Plugins.Find(r.id)
-			on = P and P:IsEnabled()
-		end
+		local on = PluginOn(r.id)
 		local present = true
 		if ns.Features and ns.Features.Get and ns.Features.Get(r.id) and ns.Features.IsPresent then
 			present = ns.Features.IsPresent(r.id) and true or false
 		end
-		r.switch:SetChecked(on and true or false)
+		r.switch:SetChecked(on)
+		if r.isFavoriteRow then
+			if on then r.switch:Hide() else r.switch:Show() end
+		else
+			r.switch:Show()
+		end
 		if not present then
 			r.text:SetTextColor(unpack(C.dim))
 		else
 			r.text:SetTextColor(unpack(on and C.text or C.dim))
 		end
 	else
+		r.switch:Hide()
 		r.text:SetTextColor(unpack(C.text))
 	end
 	if isSel then r.text:SetTextColor(1, 1, 1) end
 end
 
 local function VersionKeyForRow(id, isPlugin)
-	if id == "__general" then return "hub" end
 	if isPlugin then return id end
 	return nil
 end
@@ -153,7 +163,8 @@ local function ApplyVersionMark(r, width)
 		r.icon:SetPoint("LEFT", 10, 0)
 		r.updateTip = nil
 	end
-	r.text:SetWidth(width - (r.isPlugin and 74 or 40) - shift)
+	local switchOn = r.switch and r.switch:IsShown()
+	r.text:SetWidth(width - (switchOn and 74 or 40) - shift)
 end
 
 function Win.RefreshSidebar()
@@ -172,32 +183,38 @@ function Win.RefreshSidebar()
 		l:Show()
 		y = y + 22
 	end
-	local function row(id, name, icon, isPlugin, tip, liveToggle)
+	local function row(id, name, icon, isPlugin, tip, liveToggle, isFavoriteRow)
 		ri = ri + 1
 		local r = rows[ri]
 		if not r then r = CreateRow(child); rows[ri] = r end
 		r.id, r.isPlugin, r.tip = id, isPlugin, tip
 		r.liveToggle = liveToggle and true or false
+		r.isFavoriteRow = isFavoriteRow and true or false
 		r:SetWidth(width)
 		r:ClearAllPoints()
 		r:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
 		r.icon:SetTexture(icon or "Interface\\Icons\\INV_Misc_QuestionMark")
 		r.text:SetText(name)
-		if isPlugin then r.switch:Show() else r.switch:Hide() end
-		ApplyVersionMark(r, width)
 		StyleRow(r)
+		ApplyVersionMark(r, width)
 		r:Show()
 		y = y + ROW_H + 2
 	end
-	cat("MLO")
-	row("__general", "About", "Interface\\Icons\\INV_Misc_Gear_01", false)
-	row("__profiles", "Profiles", "Interface\\Icons\\INV_Misc_Book_09", false)
 	-- features from catalog (always listed); loaded plugins supply live adapters
-	local cats, byCat = {}, {}
+	local cats, byCat, byIdRow = {}, {}, {}
 	local function addFeature(id, name, icon, tip, category, liveToggle)
 		local c = category or "Plugins"
 		if not byCat[c] then byCat[c] = {}; cats[#cats + 1] = c end
-		tinsert(byCat[c], { id = id, name = name, icon = icon, tip = tip, liveToggle = liveToggle and true or false })
+		local entry = { id = id, name = name, icon = icon, tip = tip, liveToggle = liveToggle and true or false }
+		tinsert(byCat[c], entry)
+		byIdRow[id] = entry
+	end
+	local function DisplayOf(id, fallback)
+		if ns.Features and ns.Features.DisplayName then
+			local n = ns.Features.DisplayName(id)
+			if type(n) == "string" and n ~= "" then return n end
+		end
+		return fallback
 	end
 	if ns.Features and ns.Features.Iterate then
 		for _, f in ns.Features.Iterate() do
@@ -207,22 +224,38 @@ function Win.RefreshSidebar()
 			elseif not ns.Features.IsLoaded(f.id) then
 				tip = (tip ~= "" and (tip .. "\n\n") or "") .. "Not loaded this session (enable and reload)."
 			end
-			addFeature(f.id, f.name, f.icon, tip, f.category)
+			addFeature(f.id, DisplayOf(f.id, f.name), f.icon, tip, f.category)
 		end
 		if ns.Plugins and ns.Plugins.order then
 			for _, P in ipairs(ns.Plugins.order) do
 				if not ns.Features.Get(P.id) and type(P.ShowInMenu) == "function" then
 					local okShow, show = pcall(P.ShowInMenu, P)
 					if okShow and show then
-						addFeature(P.id, P.name, P.icon, P.desc, P.category, true)
+						addFeature(P.id, DisplayOf(P.id, P.name), P.icon, P.desc, P.category, true)
 					end
 				end
 			end
 		end
 	else
 		for _, P in ipairs(ns.Plugins.order) do
-			addFeature(P.id, P.name, P.icon, P.desc, P.category)
+			addFeature(P.id, DisplayOf(P.id, P.name), P.icon, P.desc, P.category)
 		end
+	end
+	local favs = {}
+	if ns.Features and ns.Features.FavoriteIds then
+		local ids = ns.Features.FavoriteIds()
+		local i
+		for i = 1, #ids do
+			local e = byIdRow[ids[i]]
+			if e then favs[#favs + 1] = e end
+		end
+	end
+	local firstCat = true
+	if #favs > 0 then
+		cat("Favorites")
+		sort(favs, function(a, b) return a.name:lower() < b.name:lower() end)
+		for _, e in ipairs(favs) do row(e.id, e.name, e.icon, true, e.tip, e.liveToggle, true) end
+		firstCat = false
 	end
 	local CAT_PRI = { General = 1, Combat = 2 }
 	sort(cats, function(a, b)
@@ -231,7 +264,8 @@ function Win.RefreshSidebar()
 		return a:lower() < b:lower()
 	end)
 	for _, c in ipairs(cats) do
-		y = y + 4
+		if not firstCat then y = y + 4 end
+		firstCat = false
 		cat(c)
 		local list = byCat[c]
 		sort(list, function(a, b) return a.name:lower() < b.name:lower() end)
@@ -376,6 +410,90 @@ local function MinimizeButton(parent)
 	return b
 end
 
+local ABOUT_GEAR = "Interface\\AddOns\\MLO\\media\\icon-gear"
+local PROFILES_BOOK = "Interface\\Icons\\INV_Misc_Book_09"
+local TITLE_ICON_IDLE = { 0.62, 0.72, 0.82 }
+local TITLE_ICON_HOVER = { 0.82, 0.88, 0.94 }
+
+local function TitleIconButton(parent, texture, tipTitle, pageId, tint, crop)
+	local b = CreateFrame("Button", nil, parent)
+	b:SetWidth(22); b:SetHeight(22)
+	b.pageId = pageId
+	b.tipTitle = tipTitle
+	b.bg = T.Tex(b, "BACKGROUND", { 1, 1, 1, 0 }); b.bg:SetAllPoints()
+	b.icon = b:CreateTexture(nil, "ARTWORK")
+	b.icon:SetTexture(texture)
+	b.icon:SetWidth(16); b.icon:SetHeight(16)
+	b.icon:SetPoint("CENTER", 0, 0)
+	if crop ~= false then
+		b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	end
+	if tint then
+		b.icon:SetVertexColor(tint[1], tint[2], tint[3], 1)
+	end
+	b.up = b:CreateTexture(nil, "OVERLAY")
+	b.up:SetTexture("Interface\\Buttons\\Arrow-Up-Up")
+	b.up:SetWidth(10); b.up:SetHeight(10)
+	b.up:SetVertexColor(0.35, 0.85, 0.45, 1)
+	b.up:SetPoint("TOPRIGHT", 2, 2)
+	b.up:Hide()
+	b:SetScript("OnEnter", function(self)
+		self.bg:SetVertexColor(1, 1, 1, 0.12)
+		if tint then
+			self.icon:SetVertexColor(TITLE_ICON_HOVER[1], TITLE_ICON_HOVER[2], TITLE_ICON_HOVER[3], 1)
+		else
+			self.icon:SetVertexColor(1, 1, 1, 1)
+		end
+		local tip = self.updateTip
+		T.Tooltip(self, self.tipTitle, tip)
+	end)
+	b:SetScript("OnLeave", function(self)
+		if ns.Window and ns.Window.StyleTitleButtons then ns.Window.StyleTitleButtons() end
+		T.HideTooltip()
+	end)
+	b:SetScript("OnClick", function(self)
+		suppressHeaderClick = true
+		PlaySound("igMainMenuOptionCheckBoxOn")
+		if compact then Win.SetCompactHeader(false) end
+		Win.Select(self.pageId)
+	end)
+	return b
+end
+
+function Win.StyleTitleButtons()
+	if not header then return end
+	local function style(btn, selectedPage)
+		if not btn then return end
+		local on = selected == selectedPage
+		btn.bg:SetVertexColor(1, 1, 1, on and 0.14 or 0)
+		if btn.tint then
+			local c = on and TITLE_ICON_HOVER or TITLE_ICON_IDLE
+			btn.icon:SetVertexColor(c[1], c[2], c[3], 1)
+		else
+			if on then btn.icon:SetVertexColor(1, 1, 1, 1) else btn.icon:SetVertexColor(0.85, 0.85, 0.88, 1) end
+		end
+	end
+	style(header.aboutBtn, "__general")
+	style(header.profilesBtn, "__profiles")
+	if header.aboutBtn then
+		local remote = nil
+		if ns.VersionSync and ns.VersionSync.HasUpdate then
+			local ok, has = pcall(ns.VersionSync.HasUpdate, "hub")
+			if ok and has and ns.VersionSync.GetRemoteVersion then
+				local okRemote, ver = pcall(ns.VersionSync.GetRemoteVersion, "hub")
+				if okRemote then remote = ver end
+			end
+		end
+		if type(remote) == "string" and remote ~= "" then
+			header.aboutBtn.up:Show()
+			header.aboutBtn.updateTip = "New version available (v" .. remote .. ")"
+		else
+			header.aboutBtn.up:Hide()
+			header.aboutBtn.updateTip = nil
+		end
+	end
+end
+
 function Win.Build()
 	if frame then return frame end
 	frame = CreateFrame("Frame", "MLOMainFrame", UIParent)
@@ -468,6 +586,12 @@ function Win.Build()
 	header.close:SetPoint("RIGHT", -6, 0)
 	header.minimize = MinimizeButton(header)
 	header.minimize:SetPoint("RIGHT", header.close, "LEFT", 0, 0)
+	header.profilesBtn = TitleIconButton(header, PROFILES_BOOK, "MLO Profiles", "__profiles")
+	header.profilesBtn:SetPoint("RIGHT", header.minimize, "LEFT", -12, 0)
+	header.aboutBtn = TitleIconButton(header, ABOUT_GEAR, "MLO Settings", "__general", TITLE_ICON_IDLE, false)
+	header.aboutBtn.tint = true
+	header.aboutBtn:SetPoint("RIGHT", header.profilesBtn, "LEFT", -2, 0)
+	Win.StyleTitleButtons()
 
 	compactBtn = CreateFrame("Button", nil, header)
 	compactBtn:SetWidth(168); compactBtn:SetHeight(24)
@@ -561,6 +685,7 @@ function Win.Build()
 	frame:SetScript("OnHide", function()
 		PlaySound("igCharacterInfoClose")
 		W.ClosePopup()
+		if W.CloseRenamePopup then W.CloseRenamePopup() end
 		T.HideTooltip()
 		-- Combat auto-hide must not cancel drag-compact; restore after regen.
 		if compact and not combatHidden then
@@ -597,7 +722,8 @@ local function UpdateBanner()
 	if not banner or compact then return end
 	local a = Adapter(selected)
 	local enabled = a and a.isPlugin and ((a.IsEnabled and a:IsEnabled()) or (ns.Features and ns.Features.IsEnabled(a.id)))
-	local conflicts = enabled and a and MLO.GetPluginConflictAddons(a.id)
+	local running = a and a.isPlugin and a.IsRunning and a:IsRunning()
+	local conflicts = (enabled or running) and a and MLO.GetPluginConflictAddons(a.id)
 	if conflicts and #conflicts > 0 then
 		banner.mode = "conflict"
 		banner.conflictAddons = conflicts
@@ -622,10 +748,6 @@ function Win.ShowReloadBanner()
 end
 
 function Win.UpdateReloadBanner()
-	UpdateBanner()
-end
-
-function Win.UpdateConflictBanner()
 	UpdateBanner()
 end
 
@@ -666,6 +788,7 @@ function Win.Select(id)
 		end
 	end
 	StyleAllRows()
+	Win.StyleTitleButtons()
 	ns.Renderer.Render(a)
 	UpdateBanner()
 	if id and ns.VersionSync and ns.VersionSync.MarkSeen then
@@ -802,6 +925,7 @@ function Win.RefreshAll()
 	if not frame:IsShown() then dirty = true return end
 	Win.RefreshSidebar()
 	if not Adapter(selected) then selected = "__general" end
+	Win.StyleTitleButtons()
 	ns.Renderer.Render(Adapter(selected), true)
 	UpdateBanner()
 end
@@ -820,6 +944,7 @@ function Win.OnVersionsChanged()
 		pcall(ns.VersionSync.MarkSeen, selected)
 	end
 	Win.RefreshSidebar()
+	Win.StyleTitleButtons()
 	if ns.Renderer and ns.Renderer.RefreshVersion then
 		ns.Renderer.RefreshVersion()
 	end
@@ -827,7 +952,7 @@ end
 
 function Win.OnPluginStateChanged(P)
 	if not frame or not frame:IsShown() then return end
-	StyleAllRows()
+	Win.RefreshSidebar()
 	local cur = ns.Renderer.Current()
 	if cur == P then ns.Renderer.RefreshStates() end
 	UpdateBanner()

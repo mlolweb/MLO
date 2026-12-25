@@ -22,23 +22,11 @@ function MLO:OpenPlugin(id) ns.Window.Open(id) end
 
 ---------------------------------------------------------------------------
 -- Addon enable/load helpers (ACP-style via GetAddOnInfo / IsAddOnLoaded)
--- GetAddOnInfo returns: name, title, notes, enabled, loadable, reason, security
--- Resolve by index scan first — GetAddOnInfo("Name") is unreliable on some 3.3.5 cores.
+-- Folder lookup lives in Features.ResolveAddon (index scan; GetAddOnInfo("Name") is unreliable on some 3.3.5 cores).
 ---------------------------------------------------------------------------
 
 local function ResolveAddon(folder)
-	if type(folder) ~= "string" or folder == "" then return nil end
-	local want = string.lower(folder)
-	local n = 0
-	if GetNumAddOns then n = tonumber(GetNumAddOns()) or 0 end
-	local i
-	for i = 1, n do
-		local name, _, _, enabled, loadable, reason = GetAddOnInfo(i)
-		if type(name) == "string" and name ~= "" and string.lower(name) == want then
-			return name, enabled, loadable, reason
-		end
-	end
-	return nil
+	return ns.Features.ResolveAddon(folder)
 end
 
 -- Folder name is present in the AddOns list (not MISSING).

@@ -7,6 +7,7 @@ local Features = {}
 ns.Features = Features
 
 local type, ipairs, pairs, tostring = type, ipairs, pairs, tostring
+local strlower = string.lower
 
 -- Known feature addons (folder name = Blizzard AddOns folder).
 local catalog = {
@@ -122,15 +123,13 @@ local catalog = {
 }
 
 local byId = {}
-local byAddon = {}
 local stubs = {}
 
 for _, f in ipairs(catalog) do
 	byId[f.id] = f
-	byAddon[string.lower(f.addon)] = f
 end
 
-local function ResolveAddon(folder)
+function Features.ResolveAddon(folder)
 	if type(folder) ~= "string" or folder == "" then return nil end
 	local want = string.lower(folder)
 	local n = 0
@@ -149,11 +148,6 @@ function Features.Get(id)
 	return type(id) == "string" and byId[id] or nil
 end
 
-function Features.GetByAddon(addon)
-	if type(addon) ~= "string" then return nil end
-	return byAddon[string.lower(addon)]
-end
-
 function Features.Iterate()
 	return ipairs(catalog)
 end
@@ -165,17 +159,169 @@ function Features.ListIds()
 	return t
 end
 
+local NAME_MIN, NAME_MAX = 3, 24
+
+local function UiStore()
+	if not ns.db or not ns.db.profile then return nil end
+	local ui = ns.db.profile.ui
+	if type(ui) ~= "table" then
+		ui = { favorites = {}, displayNames = {} }
+		ns.db.profile.ui = ui
+	end
+	if type(ui.favorites) ~= "table" then ui.favorites = {} end
+	if type(ui.displayNames) ~= "table" then ui.displayNames = {} end
+	return ui
+end
+
+function Features.OriginalName(id)
+	if type(id) ~= "string" or id == "" then return "" end
+	local f = byId[id]
+	if f and f.name then return tostring(f.name) end
+	local P = ns.Plugins and ns.Plugins.Find and ns.Plugins.Find(id)
+	if P and P.name then return tostring(P.name) end
+	return id
+end
+
+local function CustomName(id)
+	local ui = UiStore()
+	if not ui then return nil end
+	local custom = ui.displayNames[id]
+	if type(custom) ~= "string" then return nil end
+	custom = U.Trim(custom)
+	if custom == "" then return nil end
+	return custom
+end
+
+function Features.DisplayName(id)
+	return CustomName(id) or Features.OriginalName(id)
+end
+
+function Features.HasCustomName(id)
+	if type(id) ~= "string" then return false end
+	local custom = CustomName(id)
+	return custom ~= nil and custom ~= Features.OriginalName(id)
+end
+
+local function NameTaken(id, name)
+	local want = strlower(name)
+	local i, f
+	for i, f in ipairs(catalog) do
+		if f.id ~= id and strlower(Features.DisplayName(f.id)) == want then
+			return true
+		end
+	end
+	if ns.Plugins and ns.Plugins.order then
+		local _, P
+		for _, P in ipairs(ns.Plugins.order) do
+			if P.id ~= id and not byId[P.id] and strlower(Features.DisplayName(P.id)) == want then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- Returns cleaned name, or nil + error text.
+function Features.ValidateDisplayName(id, name)
+	name = U.Trim(name)
+	if name == "" or #name < NAME_MIN then
+		return nil, "Use at least 3 characters."
+	end
+	if #name > NAME_MAX then
+		return nil, "Use 24 characters or fewer."
+	end
+	if not name:match("^[%w%s%-]+$") then
+		return nil, "Use letters, numbers, spaces and hyphens only."
+	end
+	local orig = Features.OriginalName(id)
+	if strlower(name) == strlower(orig) then
+		return orig
+	end
+	if NameTaken(id, name) then
+		return nil, "That name is already used by another feature."
+	end
+	return name
+end
+
+local function RefreshUi()
+	if ns.Window and ns.Window.RefreshAll then
+		ns.Window.RefreshAll()
+	end
+end
+
+function Features.SetDisplayName(id, name)
+	if type(id) ~= "string" or id == "" then return false, "Unknown feature." end
+	local cleaned, err = Features.ValidateDisplayName(id, name)
+	if not cleaned then return false, err end
+	local ui = UiStore()
+	if not ui then return false, "Settings are not ready." end
+	if cleaned == Features.OriginalName(id) then
+		ui.displayNames[id] = nil
+	else
+		ui.displayNames[id] = cleaned
+	end
+	RefreshUi()
+	return true
+end
+
+function Features.ResetDisplayName(id)
+	if type(id) ~= "string" or id == "" then return false end
+	local ui = UiStore()
+	if ui then ui.displayNames[id] = nil end
+	RefreshUi()
+	return true
+end
+
+function Features.IsFavorite(id)
+	if type(id) ~= "string" then return false end
+	local ui = UiStore()
+	return ui and ui.favorites[id] and true or false
+end
+
+function Features.SetFavorite(id, on)
+	if type(id) ~= "string" or id == "" then return false end
+	if id == "__general" or id == "__profiles" then return false end
+	local known = byId[id] or (ns.Plugins and ns.Plugins.Find and ns.Plugins.Find(id))
+	if not known then return false end
+	local ui = UiStore()
+	if not ui then return false end
+	if on then
+		ui.favorites[id] = true
+	else
+		ui.favorites[id] = nil
+	end
+	RefreshUi()
+	return Features.IsFavorite(id)
+end
+
+function Features.ToggleFavorite(id)
+	return Features.SetFavorite(id, not Features.IsFavorite(id))
+end
+
+function Features.FavoriteIds()
+	local ui = UiStore()
+	local out = {}
+	if not ui then return out end
+	local id
+	for id in pairs(ui.favorites) do
+		if ui.favorites[id] and (byId[id] or (ns.Plugins and ns.Plugins.Find and ns.Plugins.Find(id))) then
+			out[#out + 1] = id
+		end
+	end
+	return out
+end
+
 function Features.IsPresent(id)
 	local f = byId[id]
 	if not f then return false end
-	return ResolveAddon(f.addon) ~= nil
+	return Features.ResolveAddon(f.addon) ~= nil
 end
 
 function Features.IsLoaded(id)
 	local f = byId[id]
 	if not f then return false end
 	if IsAddOnLoaded(f.addon) then return true end
-	local name = ResolveAddon(f.addon)
+	local name = Features.ResolveAddon(f.addon)
 	return name and IsAddOnLoaded(name) and true or false
 end
 
@@ -254,7 +400,7 @@ function Features.LoadOne(id)
 	local f = byId[id]
 	if not f then return false end
 	if Features.IsLoaded(id) then return true end
-	local name = ResolveAddon(f.addon)
+	local name = Features.ResolveAddon(f.addon)
 	if not name then return false end
 	if EnableAddOn then EnableAddOn(name) end
 	local ok = LoadAddOn(name)

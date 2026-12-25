@@ -24,7 +24,8 @@ local function FeatureListLabel()
 	if ns.Features and ns.Features.Iterate then
 		for _, f in ns.Features.Iterate() do
 			local ver = fv[f.id]
-			local row = "|cff" .. hex .. "•|r  |cffffffff" .. tostring(f.name) .. "|r"
+			local label = (ns.Features.DisplayName and ns.Features.DisplayName(f.id)) or f.name
+			local row = "|cff" .. hex .. "•|r  |cffffffff" .. tostring(label) .. "|r"
 			if ver and tostring(ver) ~= "" then
 				row = row .. "   |cff909098v" .. tostring(ver) .. "|r"
 			end
@@ -117,10 +118,6 @@ local AppearanceTab = {
 	{ type = "toggle", label = "Show load message", desc = "Show the MLO load line in chat when you log in.",
 		get = function() return G().loginMessage end,
 		set = function(_, v) G().loginMessage = v and true or false end },
-	{ type = "header", label = "Info" },
-	{ type = "description", label = function()
-		return "Toggle the window: Key Bindings > MLO, or type /mlo.\nDouble-click the window border to collapse the page.\nCreated by Sorcher @ Icecrown"
-	end },
 }
 
 Pages.General = adapter({
@@ -131,7 +128,7 @@ Pages.General = adapter({
 	version = MLO.version,
 	settings = {},
 	settingsTabs = {
-		{ id = "about", label = "#", settings = AboutTab },
+		{ id = "about", label = "Info", settings = AboutTab },
 		{ id = "appearance", label = "Appearance", settings = AppearanceTab },
 	},
 })

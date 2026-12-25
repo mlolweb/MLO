@@ -25,6 +25,14 @@ function Slash.Parse(msg)
 	return cmd:lower(), U.Trim(rest)
 end
 
+local function ShownName(id, fallback)
+	if ns.Features and ns.Features.DisplayName then
+		local n = ns.Features.DisplayName(id)
+		if type(n) == "string" and n ~= "" then return n end
+	end
+	return fallback
+end
+
 local function PluginList()
 	if ns.Features and ns.Features.ListIds then
 		local ids = ns.Features.ListIds()
@@ -75,7 +83,8 @@ function Slash.Handle(msg)
 		if not feat and not P then
 			MLO:Print("Unknown plugin '" .. rest .. "'. Plugins: " .. PluginList())
 		else
-			local name = (feat and feat.name) or (P and P.name) or rest
+			local id = (feat and feat.id) or (P and P.id) or rest
+			local name = ShownName(id, (feat and feat.name) or (P and P.name) or rest)
 			if ns.Features and feat then
 				ns.Features.SetEnabled(rest, cmd == "enable")
 			elseif cmd == "enable" then
@@ -97,7 +106,8 @@ function Slash.Handle(msg)
 				MLO:Print("Unknown plugin '" .. rest .. "'. Plugins: " .. PluginList())
 			else
 				Plugins.Reset(P)
-				MLO:Print(P.name .. " settings reset to defaults.")
+				local shown = ShownName(P.id, P.name)
+				MLO:Print(shown .. " settings reset to defaults.")
 			end
 		end
 	else

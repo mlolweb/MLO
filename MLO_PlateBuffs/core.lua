@@ -2,9 +2,6 @@
 -- Created by Sorcher @ Icecrown
 local folder, core = ...
 
-core.title = "PlateBuffs"
-core.version = "1.0"
-core.addonDir = "Interface\\AddOns\\MLO_PlateBuffs\\"
 core.running = false
 
 local LibNameplates = LibStub("LibNameplates-1.0", true)

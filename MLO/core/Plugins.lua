@@ -82,13 +82,12 @@ function Plugins.SetEnabled(P, on)
 	end
 	local prev = rec.enabled and true or false
 	rec.enabled = on
-	-- Catalog feature addons: stop immediately on disable; enable waits for Reload UI.
+	-- Catalog feature addons: enable and disable only take effect after Reload UI.
+	-- Do not Start, Stop, or run OnDisable from the toggle; the loaded feature keeps running.
 	-- Non-catalog plugins (tests / future in-hub) still start/stop live.
 	local isFeature = ns.Features and ns.Features.Get(P.id)
-	if on then
-		if not isFeature then Start(P) end
-	else
-		Stop(P)
+	if not isFeature then
+		if on then Start(P) else Stop(P) end
 	end
 	if prev ~= on then
 		if isFeature then
@@ -169,7 +168,12 @@ function Methods:UnregisterAllMessages() MLO.UnregisterAllMessages(self) end
 function Methods:SendMessage(message, ...) MLO:SendMessage(message, ...) end
 
 function Methods:Print(...)
-	DEFAULT_CHAT_FRAME:AddMessage(U.Prefix() .. "|cffb0b0b0[" .. tostring(self.name) .. "]|r " .. U.Join(...))
+	local shown = self.name
+	if ns.Features and ns.Features.DisplayName then
+		local n = ns.Features.DisplayName(self.id)
+		if type(n) == "string" and n ~= "" then shown = n end
+	end
+	DEFAULT_CHAT_FRAME:AddMessage(U.Prefix() .. "|cffb0b0b0[" .. tostring(shown) .. "]|r " .. U.Join(...))
 end
 
 function Methods:ResetSettings() Plugins.Reset(self) end

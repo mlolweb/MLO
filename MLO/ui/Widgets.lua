@@ -1165,6 +1165,7 @@ function W.ShowUrlPopup(title, desc, url)
 	title = tostring(title or "")
 	desc = (desc ~= nil and tostring(desc)) or ""
 	url = tostring(url or "")
+	if W.CloseRenamePopup then W.CloseRenamePopup() end
 	if not urlPopup then
 		local f = CreateFrame("Frame", nil, UIParent)
 		f:SetFrameStrata("DIALOG")
@@ -1278,4 +1279,130 @@ function W.ShowVersionDownload(version)
 		if type(fromSync) == "string" and fromSync ~= "" then url = fromSync end
 	end
 	W.ShowUrlPopup("Download version " .. version, nil, url)
+end
+
+---------------------------------------------------------------------------
+-- rename feature display name
+---------------------------------------------------------------------------
+local renamePopup
+
+local function MakePopupButton(parent, label, w)
+	local b = CreateFrame("Button", nil, parent)
+	b:SetWidth(w or 72); b:SetHeight(22)
+	T.Backdrop(b, C.widget, C.border)
+	b.text = T.Text(b, 12)
+	b.text:SetPoint("CENTER", 0, 0)
+	b.text:SetText(label)
+	b:SetScript("OnEnter", function(self) self:SetBackdropColor(unpack(C.widgetHover)) end)
+	b:SetScript("OnLeave", function(self) self:SetBackdropColor(unpack(C.widget)) end)
+	return b
+end
+
+function W.CloseRenamePopup()
+	if renamePopup then
+		if renamePopup.edit then renamePopup.edit:ClearFocus() end
+		renamePopup:Hide()
+		renamePopup.featureId = nil
+	end
+end
+
+function W.ShowRenamePopup(id)
+	if type(id) ~= "string" or id == "" then return end
+	if urlPopup then urlPopup:Hide() end
+	if not renamePopup then
+		local f = CreateFrame("Frame", nil, UIParent)
+		f:SetFrameStrata("DIALOG")
+		f:SetWidth(340)
+		f:SetHeight(132)
+		f:SetPoint("CENTER", UIParent, "CENTER", 0, 60)
+		f:EnableMouse(true)
+		T.Backdrop(f, C.bg, C.border)
+		f.title = T.Text(f, 14)
+		f.title:SetWordWrap(false)
+		f.title:SetPoint("TOPLEFT", 14, -12)
+		f.title:SetWidth(280)
+		f.title:SetText("Change name")
+		T.OnAccent(f.title, function(self, r, g, b) self:SetTextColor(r, g, b) end)
+		f.close = CreateFrame("Button", nil, f)
+		f.close:SetWidth(22)
+		f.close:SetHeight(18)
+		f.close:SetPoint("TOPRIGHT", -8, -8)
+		T.Backdrop(f.close, C.widget, C.border)
+		f.close.text = T.Text(f.close, 12, C.dim)
+		f.close.text:SetPoint("CENTER", 0, 0)
+		f.close.text:SetText("x")
+		f.close:SetScript("OnClick", function() W.CloseRenamePopup() end)
+		f.close:SetScript("OnEnter", function(self)
+			self:SetBackdropColor(unpack(C.widgetHover))
+			self.text:SetTextColor(unpack(C.text))
+		end)
+		f.close:SetScript("OnLeave", function(self)
+			self:SetBackdropColor(unpack(C.widget))
+			self.text:SetTextColor(unpack(C.dim))
+		end)
+		f.edit = CreateFrame("EditBox", nil, f)
+		f.edit:SetFont(T.FONT, 12, "")
+		f.edit:SetTextColor(unpack(C.text))
+		f.edit:SetAutoFocus(false)
+		f.edit:SetHeight(24)
+		f.edit:SetWidth(312)
+		f.edit:SetPoint("TOPLEFT", 14, -36)
+		f.edit:SetTextInsets(8, 8, 0, 0)
+		f.edit:SetJustifyH("LEFT")
+		f.edit:SetMultiLine(false)
+		f.edit:SetMaxLetters(24)
+		T.Backdrop(f.edit, C.widget, C.border)
+		f.err = T.Text(f, 11, C.danger)
+		f.err:SetWordWrap(false)
+		f.err:SetWidth(312)
+		f.err:SetPoint("TOPLEFT", 14, -64)
+		f.err:SetText("")
+		f.reset = MakePopupButton(f, "Reset", 72)
+		f.reset:SetPoint("BOTTOMLEFT", 14, 12)
+		f.cancel = MakePopupButton(f, "Cancel", 72)
+		f.cancel:SetPoint("BOTTOMRIGHT", -90, 12)
+		f.save = MakePopupButton(f, "Save", 72)
+		f.save:SetPoint("BOTTOMRIGHT", -14, 12)
+		T.OnAccent(f.save, function(self, r, g, b) self:SetBackdropBorderColor(r, g, b, 1) end)
+		local function DoSave()
+			local fid = f.featureId
+			if not fid or not ns.Features or not ns.Features.SetDisplayName then return end
+			local ok, err = ns.Features.SetDisplayName(fid, f.edit:GetText())
+			if not ok then
+				f.err:SetText(err or "Invalid name.")
+				f:SetHeight(148)
+				return
+			end
+			W.CloseRenamePopup()
+		end
+		f.save:SetScript("OnClick", DoSave)
+		f.cancel:SetScript("OnClick", function() W.CloseRenamePopup() end)
+		f.reset:SetScript("OnClick", function()
+			local fid = f.featureId
+			if fid and ns.Features and ns.Features.ResetDisplayName then
+				ns.Features.ResetDisplayName(fid)
+			end
+			W.CloseRenamePopup()
+		end)
+		f.edit:SetScript("OnEscapePressed", function() W.CloseRenamePopup() end)
+		f.edit:SetScript("OnEnterPressed", DoSave)
+		f.edit:SetScript("OnTextChanged", function()
+			f.err:SetText("")
+			f:SetHeight(132)
+		end)
+		f:SetScript("OnShow", function(self)
+			self.edit:SetFocus()
+			self.edit:HighlightText()
+		end)
+		renamePopup = f
+	end
+	local f = renamePopup
+	f.featureId = id
+	f.err:SetText("")
+	f:SetHeight(132)
+	local current = (ns.Features and ns.Features.DisplayName and ns.Features.DisplayName(id)) or ""
+	f.edit:SetText(current)
+	f:Show()
+	f.edit:SetFocus()
+	f.edit:HighlightText()
 end

@@ -10,6 +10,9 @@ local C = T.colors
 local type, ipairs, max = type, ipairs, math.max
 
 local PAD, GAP, HALF_GAP, EXPAND_PAD = 18, 10, 16, 8
+local MEDIA = "Interface\\AddOns\\MLO\\media\\"
+local STAR_ICON = MEDIA .. "icon-star"
+local STAR_FILL = MEDIA .. "icon-star-fill"
 local pane, child, container, header, tabBar
 local active = {}       -- { widget, entry }
 local hiddenState = {}  -- entry -> hidden at render
@@ -193,6 +196,48 @@ function R.Init(parentPane)
 		end
 	end)
 	header.switch:SetScript("OnLeave", T.HideTooltip)
+	header.star = CreateFrame("Button", nil, child)
+	header.star:SetWidth(18); header.star:SetHeight(18)
+	header.star.icon = header.star:CreateTexture(nil, "ARTWORK")
+	header.star.icon:SetTexture(STAR_ICON)
+	header.star.icon:SetAllPoints()
+	header.star:Hide()
+	header.star:SetScript("OnEnter", function(self)
+		R.PaintStar(true)
+		local fav = current and ns.Features and ns.Features.IsFavorite and ns.Features.IsFavorite(current.id)
+		T.Tooltip(self, fav and "Remove from Favorites" or "Add to Favorites")
+	end)
+	header.star:SetScript("OnLeave", function()
+		R.PaintStar(false)
+		T.HideTooltip()
+	end)
+	header.star:SetScript("OnClick", function()
+		if not current or not current.isPlugin then return end
+		PlaySound("igMainMenuOptionCheckBoxOn")
+		if ns.Features and ns.Features.ToggleFavorite then
+			ns.Features.ToggleFavorite(current.id)
+		end
+	end)
+	header.pencil = CreateFrame("Button", nil, child)
+	header.pencil:SetWidth(18); header.pencil:SetHeight(18)
+	header.pencil.icon = header.pencil:CreateTexture(nil, "ARTWORK")
+	header.pencil.icon:SetTexture(MEDIA .. "icon-edit")
+	header.pencil.icon:SetAllPoints()
+	header.pencil.icon:SetVertexColor(0.72, 0.78, 0.86, 1)
+	header.pencil:Hide()
+	header.pencil:SetScript("OnEnter", function(self)
+		self.icon:SetVertexColor(1, 1, 1, 1)
+		T.Tooltip(self, "Change name")
+	end)
+	header.pencil:SetScript("OnLeave", function(self)
+		self.icon:SetVertexColor(0.72, 0.78, 0.86, 1)
+		T.HideTooltip()
+	end)
+	header.pencil:SetScript("OnClick", function()
+		if not current or not current.isPlugin then return end
+		PlaySound("igMainMenuOptionCheckBoxOn")
+		if W.ShowRenamePopup then W.ShowRenamePopup(current.id) end
+	end)
 	header.alert = CreateFrame("Frame", nil, child)
 	header.alert:SetPoint("TOPLEFT", child, "TOPLEFT", PAD, -PAD)
 	header.alert:Hide()
@@ -243,9 +288,56 @@ end
 
 function R.Current() return current end
 
+local function DisplayNameOf(a)
+	if a and a.isPlugin and a.id and ns.Features and ns.Features.DisplayName then
+		local n = ns.Features.DisplayName(a.id)
+		if type(n) == "string" and n ~= "" then return n end
+	end
+	return a and (a.name or "") or ""
+end
+
+local function PluginIsOn(a)
+	if not a or not a.isPlugin then return false end
+	if a.IsEnabled then return a:IsEnabled() and true or false end
+	if ns.Features and ns.Features.IsEnabled then return ns.Features.IsEnabled(a.id) and true or false end
+	return false
+end
+
+local function ShowPencil(a)
+	if not a or not a.isPlugin then return false end
+	if PluginIsOn(a) then return true end
+	return ns.Features and ns.Features.HasCustomName and ns.Features.HasCustomName(a.id) and true or false
+end
+
+function R.PaintStar(hover)
+	if not header or not header.star or not header.star.icon then return end
+	local fav = current and current.isPlugin and ns.Features and ns.Features.IsFavorite and ns.Features.IsFavorite(current.id)
+	local filled = fav or hover
+	if filled then
+		header.star.icon:SetTexture(STAR_FILL)
+	else
+		header.star.icon:SetTexture(STAR_ICON)
+	end
+	header.star.icon:SetVertexColor(1, 1, 1, 1)
+end
+
 local function PageTitle(a)
-	if a and a.id == "extrasettings" and ns.ExtraSettings and ns.ExtraSettings.RefreshDisplayName then
-		ns.ExtraSettings.RefreshDisplayName(a)
+	if a and a.id == "extrasettings" then
+		local display = DisplayNameOf(a)
+		if ns.ExtraSettings and ns.ExtraSettings.RefreshDisplayName then
+			ns.ExtraSettings.RefreshDisplayName(a)
+		end
+		local n
+		if ns.ExtraSettings and ns.ExtraSettings.CountSettings and a.settingsTabs then
+			n = ns.ExtraSettings.CountSettings(a.settingsTabs)
+		elseif type(a.pageTitle) == "string" then
+			n = tonumber(a.pageTitle:match("^(%d+)"))
+		end
+		if n then return tostring(n) .. " " .. display end
+		return display
+	end
+	if a and a.isPlugin then
+		return DisplayNameOf(a)
 	end
 	return a and (a.pageTitle or a.name or "") or ""
 end
@@ -276,12 +368,17 @@ function R.UpdateHeader()
 	header.title:SetText(PageTitle(a))
 	local v = a.version and a.version ~= "" and ("v" .. a.version) or ""
 	if a.isPlugin then
-		local on = a:IsEnabled()
+		local on = PluginIsOn(a)
 		header.switch:SetChecked(on)
-		header.switch:Show()
+		if on then header.switch:Hide() else header.switch:Show() end
 		if not on then v = v .. (v ~= "" and "  " or "") .. "|cffff6060disabled|r" end
+		header.star:Show()
+		R.PaintStar(false)
+		if ShowPencil(a) then header.pencil:Show() else header.pencil:Hide() end
 	else
 		header.switch:Hide()
+		header.star:Hide()
+		header.pencil:Hide()
 	end
 	header.version:SetText(v)
 	local key = VersionPageKey(a)
@@ -332,15 +429,37 @@ function R.Layout()
 	header.title:SetPoint("TOPLEFT", child, "TOPLEFT", PAD, -(PAD + alertH))
 	header.switch:ClearAllPoints()
 	header.switch:SetPoint("TOPRIGHT", child, "TOPRIGHT", -PAD, -(PAD + alertH + 2))
+	local iconY = -(PAD + alertH + 1)
+	local right = -PAD
+	if header.switch and header.switch:IsShown() then
+		right = right - 36
+	end
+	if header.star then
+		header.star:ClearAllPoints()
+		if header.star:IsShown() then
+			header.star:SetPoint("TOPRIGHT", child, "TOPRIGHT", right, iconY)
+			right = right - 22
+		end
+	end
+	if header.pencil then
+		header.pencil:ClearAllPoints()
+		if header.pencil:IsShown() then
+			header.pencil:SetPoint("TOPRIGHT", child, "TOPRIGHT", right, iconY)
+		end
+	end
 	-- title auto-width (capped) so the version label sits right after the text, not at the far edge
 	header.title:SetWidth(0)
 	local tw = header.title:GetStringWidth() or 0
-	local cap = width - 160
+	local reserve = 100 -- room for version / disabled label after the title
+	if header.switch and header.switch:IsShown() then reserve = reserve + 40 end
+	if header.star and header.star:IsShown() then reserve = reserve + 22 end
+	if header.pencil and header.pencil:IsShown() then reserve = reserve + 22 end
+	local cap = width - reserve
 	if header.updateBtn and header.updateBtn:IsShown() then
 		local bw = (header.updateBtn.text:GetStringWidth() or 130) + 24
 		cap = cap - bw
-		if cap < 80 then cap = 80 end
 	end
+	if cap < 80 then cap = 80 end
 	header.title:SetWidth(math.min(tw + 4, cap))
 	if header.updateBtn then
 		header.updateBtn:ClearAllPoints()
@@ -519,6 +638,9 @@ function R.Render(adapter, keepScroll)
 	if not pane or not adapter then return end
 	local scrollPos = keepScroll and pane:GetScroll() or 0
 	W.ClosePopup()
+	if current and adapter and current.id ~= adapter.id and W.CloseRenamePopup then
+		W.CloseRenamePopup()
+	end
 	ReleaseAll()
 	current = adapter
 	token = token + 1
@@ -592,6 +714,7 @@ end
 function R.RefreshStates()
 	if not current then return end
 	R.UpdateHeader()
+	R.Layout()
 	local changed = false
 	local revealParent, revealEntry
 	for e, wasHidden in pairs(hiddenState) do
