@@ -69,6 +69,10 @@ local sawFrame = false
 local hiddenId = nil
 local rejoinWait = 0
 local muteUntil = 0
+local peers = {}
+local preferLocal = false
+local legacyBroadcast = nil
+local legacyUnknown = nil
 
 local function featureKey(id)
 	if id == "__general" or id == "hub" then return "hub" end
@@ -81,7 +85,7 @@ function VS.GetDownloadUrl()
 	return DOWNLOAD_URL
 end
 
--- Devmode calls this after it joins MLOv1 so the ready ping is not sent too early.
+-- The local listener calls this after it joins MLOv1 so the ready ping is not sent too early.
 function VS.ListenerReady()
 	listenerReady = true
 end
@@ -315,11 +319,105 @@ local function mergeHighest(dst, key, ver)
 	end
 end
 
+local function packPeer(rec)
+	local parts = {}
+	local i
+	for i = 1, #WIRE do
+		local ver = rec.vers[WIRE[i].key]
+		if type(ver) == "string" and validVersion(ver) then
+			parts[#parts + 1] = tostring(WIRE[i].id) .. ":" .. ver
+		end
+	end
+	local id, ver
+	for id, ver in pairs(rec.unknown) do
+		if type(id) == "number" and type(ver) == "string" and validVersion(ver) then
+			parts[#parts + 1] = tostring(id) .. ":" .. ver
+		end
+	end
+	return table.concat(parts, "#")
+end
+
+local function unpackPeer(text)
+	local rec = { vers = {}, unknown = {} }
+	if type(text) ~= "string" or text == "" then return rec end
+	local token
+	for token in string.gmatch(text, "[^#]+") do
+		local id, ver = parseToken(token)
+		local key = id and idToKey[id]
+		if key and ver then
+			rec.vers[key] = ver
+		elseif id and ver then
+			rec.unknown[id] = ver
+		end
+	end
+	return rec
+end
+
+local function recomputeNotices()
+	remoteNewer = {}
+	unknownIds = {}
+	newFeature = false
+	if preferLocal then
+		legacyBroadcast = nil
+		legacyUnknown = nil
+	else
+		local who, rec, key, ver, id
+		local anyPeer = false
+		for who, rec in pairs(peers) do
+			anyPeer = true
+			if type(rec) == "table" and type(rec.vers) == "table" then
+				for key, ver in pairs(rec.vers) do
+					local localVer = localVersion(key)
+					if keyKnown[key] and localVer and type(ver) == "string" and versionGreater(ver, localVer) then
+						mergeHighest(remoteNewer, key, ver)
+					end
+				end
+			end
+			if type(rec) == "table" and type(rec.unknown) == "table" then
+				for id, ver in pairs(rec.unknown) do
+					id = tonumber(id)
+					if id and not idToKey[id] and type(ver) == "string" then
+						local prev = unknownIds[id]
+						if not prev or versionGreater(ver, prev) then
+							unknownIds[id] = ver
+						end
+						newFeature = true
+					end
+				end
+			end
+		end
+		-- Old saves only stored the highest heard string. Keep that until a peer packet replaces it.
+		if not anyPeer and type(legacyBroadcast) == "table" then
+			for key, ver in pairs(legacyBroadcast) do
+				local localVer = localVersion(key)
+				if keyKnown[key] and localVer and type(ver) == "string" and versionGreater(ver, localVer) then
+					remoteNewer[key] = ver
+				end
+			end
+		end
+		if not anyPeer and type(legacyUnknown) == "table" then
+			for id, ver in pairs(legacyUnknown) do
+				id = tonumber(id)
+				if id and not idToKey[id] and type(ver) == "string" then
+					unknownIds[id] = ver
+					newFeature = true
+				end
+			end
+		end
+	end
+	local key, ver
+	for key, ver in pairs(seenNotice) do
+		if remoteNewer[key] ~= ver then
+			seenNotice[key] = nil
+		end
+	end
+end
+
 local function saveNotices()
 	local n = noticesDB()
 	if not n then return end
-	local visited, unknown = {}, {}
-	local key, ver, id
+	local visited, unknown, savedPeers = {}, {}, {}
+	local key, ver, id, who, rec
 	for key, ver in pairs(remoteNewer) do
 		if seenNotice[key] == ver then
 			visited[key] = ver
@@ -328,11 +426,17 @@ local function saveNotices()
 	for id, ver in pairs(unknownIds) do
 		unknown[id] = ver
 	end
-	-- Two stable strings: what this copy has, and the highest versions heard on the wire.
+	for who, rec in pairs(peers) do
+		if type(who) == "string" and who ~= "" and type(rec) == "table" then
+			savedPeers[who] = packPeer(rec)
+		end
+	end
+	-- installed = this copy. broadcast = highest version each peer is advertising now.
 	n.installed = installedString()
 	n.broadcast = mapString(remoteNewer)
 	n.visited = visited
 	n.unknown = unknown
+	n.peers = savedPeers
 	n.known = nil
 	n.seen = nil
 	n.newFeature = newFeature and true or nil
@@ -348,6 +452,9 @@ function VS.LoadNotices()
 	seenNotice = {}
 	unknownIds = {}
 	newFeature = false
+	peers = {}
+	legacyBroadcast = nil
+	legacyUnknown = nil
 	local heard = parseVersionMap(n.broadcast)
 	-- Older saves kept per-feature tables. Fold those into the broadcast map once.
 	if type(n.known) == "table" then
@@ -356,31 +463,33 @@ function VS.LoadNotices()
 			mergeHighest(heard, key, ver)
 		end
 	end
+	local hasPeer = false
+	if type(n.peers) == "table" then
+		local who, text
+		for who, text in pairs(n.peers) do
+			if type(who) == "string" and who ~= "" and type(text) == "string" then
+				peers[who] = unpackPeer(text)
+				hasPeer = true
+			end
+		end
+	end
+	if not hasPeer then
+		legacyBroadcast = heard
+		if type(n.unknown) == "table" then
+			legacyUnknown = n.unknown
+		end
+	end
 	local visited = {}
 	if type(n.visited) == "table" then
 		visited = n.visited
 	elseif type(n.seen) == "table" then
 		visited = n.seen
 	end
+	recomputeNotices()
 	local key, ver
-	for key, ver in pairs(heard) do
-		local localVer = localVersion(key)
-		if keyKnown[key] and type(ver) == "string" and localVer and versionGreater(ver, localVer) then
-			remoteNewer[key] = ver
-			if visited[key] == ver then
-				seenNotice[key] = ver
-			end
-		end
-	end
-	local unknown = n.unknown
-	if type(unknown) == "table" then
-		local id
-		for id, ver in pairs(unknown) do
-			id = tonumber(id)
-			if id and not idToKey[id] and type(ver) == "string" then
-				unknownIds[id] = ver
-				newFeature = true
-			end
+	for key, ver in pairs(remoteNewer) do
+		if visited[key] == ver then
+			seenNotice[key] = ver
 		end
 	end
 	-- A new copy of MLO changes the installed string. Notices that are no longer newer are dropped above.
@@ -399,21 +508,59 @@ function VS.MarkSeen(id)
 	notifyUI()
 end
 
-local function consider(key, remoteVer)
-	if not keyKnown[key] then return false end
-	local localVer = localVersion(key)
-	if not localVer then return false end
-	if type(remoteVer) ~= "string" then return false end
-	if not versionGreater(remoteVer, localVer) then return false end
-	local prev = remoteNewer[key]
-	if prev and not versionGreater(remoteVer, prev) then return false end
-	remoteNewer[key] = remoteVer
-	-- A newer broadcast brings the sidebar arrow back. The page button stays either way.
-	if seenNotice[key] ~= remoteVer then
-		seenNotice[key] = nil
+-- The local copy with the listener is the latest. Do not show update marks here.
+function VS.PreferLocalVersions()
+	preferLocal = true
+	if noticesLoaded then
+		remoteNewer = {}
+		unknownIds = {}
+		newFeature = false
+		saveNotices()
+		notifyUI()
 	end
-	saveNotices()
-	return true
+end
+
+local function peerRecord(who)
+	local rec = peers[who]
+	if type(rec) ~= "table" then
+		rec = { vers = {}, unknown = {} }
+		peers[who] = rec
+	end
+	if type(rec.vers) ~= "table" then rec.vers = {} end
+	if type(rec.unknown) ~= "table" then rec.unknown = {} end
+	return rec
+end
+
+-- A new packet from the same character replaces that character's previous versions.
+local function applyPeerPacket(who, list)
+	if type(who) ~= "string" or who == "" or type(list) ~= "table" then return false end
+	local rec = peerRecord(who)
+	local changed = false
+	local i
+	for i = 1, #list do
+		local id = list[i][1]
+		local ver = list[i][2]
+		local key = idToKey[id]
+		if key then
+			if rec.vers[key] ~= ver then
+				rec.vers[key] = ver
+				changed = true
+			end
+		elseif rec.unknown[id] ~= ver then
+			rec.unknown[id] = ver
+			changed = true
+		end
+	end
+	legacyBroadcast = nil
+	legacyUnknown = nil
+	local before = mapString(remoteNewer)
+	local beforeNew = newFeature
+	recomputeNotices()
+	if changed or before ~= mapString(remoteNewer) or beforeNew ~= newFeature then
+		saveNotices()
+		return true
+	end
+	return false
 end
 
 local function requestAnnounce()
@@ -460,27 +607,11 @@ function VS.Ingest(msg, sender)
 	VS.LoadNotices()
 	local list = parseAnnounce(msg)
 	if not list then return false end
-	local changed = false
-	local i
-	for i = 1, #list do
-		local id = list[i][1]
-		local key = idToKey[id]
-		if key then
-			if consider(key, list[i][2]) then
-				changed = true
-			end
-		elseif not unknownIds[id] then
-			-- A wire id this build does not know means a newer MLO added a feature.
-			unknownIds[id] = list[i][2]
-			newFeature = true
-			saveNotices()
-			changed = true
-		end
-	end
+	local who = shortName(sender)
+	local changed = applyPeerPacket(who, list)
 	if changed then notifyUI() end
 	-- Reply only when this player is new, or their versions changed.
 	-- Answering every packet makes two players repeat the same list forever.
-	local who = shortName(sender)
 	local raw = normalizePayload(msg)
 	if who and raw and seenPayload[who] ~= raw then
 		seenPayload[who] = raw
@@ -747,7 +878,7 @@ local function pumpSend()
 	end
 	local now = (type(GetTime) == "function" and GetTime()) or 0
 	if muteUntil > 0 and now < muteUntil then return end
-	-- Hold the first ready ping briefly so Devmode can join and hear it.
+	-- Hold the first ready ping briefly so the local listener can join and hear it.
 	if pendingReady and not listenerReady then
 		if not joinedAt or (now - joinedAt) < READY_WAIT then return end
 	end
@@ -777,7 +908,7 @@ local function pumpSend()
 	end
 end
 
--- Manual Devmode send. If the channel or chat throttle is not ready, queue the normal announce.
+-- Manual version send. If the channel or chat throttle is not ready, queue the normal announce.
 function VS.RequestAnnounce()
 	if not running then return false end
 	requestAnnounce()
