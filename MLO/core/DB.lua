@@ -83,13 +83,26 @@ function DB.AddPlugin(P)
 end
 
 function DB:ProfileUpdated()
-	if ns.Features and ns.Features.LoadEnabled then
+	-- After login, copy/switch/reset writes the new profile, then Reload UI applies it.
+	-- Mid-session LoadAddOn left features (Nameplates) half-started.
+	local defer = ns.loggedIn and true or false
+	if not defer and ns.Features and ns.Features.LoadEnabled then
 		ns.Features.LoadEnabled()
 	end
-	ns.Plugins.OnProfileChanged()
+	ns.Plugins.OnProfileChanged(defer)
 	if ns.Theme then ns.Theme.ApplyGeneral() end
 	MLO:SendMessage("MLO_ProfileChanged", ns.db:GetCurrentProfile())
 	if ns.Window then ns.Window.RefreshAll() end
+	if defer then
+		if ns.Renderer and ns.Renderer.OnProfileNeedsReload then
+			ns.Renderer.OnProfileNeedsReload()
+		else
+			ns.needsReload = true
+			if ns.Window and ns.Window.ShowReloadBanner then
+				ns.Window.ShowReloadBanner()
+			end
+		end
+	end
 end
 
 function DB:ProfileListChanged()

@@ -261,7 +261,8 @@ end
 function Plugins.IsInitialized(P) return state[P] and state[P].initialized end
 
 -- Called after a profile switch / copy / reset: rebind P.db and apply the enabled state.
-function Plugins.OnProfileChanged()
+-- deferCatalog: after login, catalog feature addons keep this session's runtime until Reload UI.
+function Plugins.OnProfileChanged(deferCatalog)
 	for _, P in ipairs(order) do
 		local st = state[P]
 		if st.initialized then
@@ -270,18 +271,23 @@ function Plugins.OnProfileChanged()
 				U.CopyDefaults(rec.settings, P.defaults)
 			end
 			P.db = rec.settings
-			local want = rec.enabled and true or false
-			if st.running then
-				if not want then
-					Stop(P)
-				elseif type(P.OnProfileChanged) == "function" then
-					U.SafeCall(P.OnProfileChanged, P)
-				else
-					Stop(P)
+			local isFeature = ns.Features and ns.Features.Get(P.id)
+			if deferCatalog and isFeature then
+				-- Saved profile is updated; loaded feature keeps running with this session's state.
+			else
+				local want = rec.enabled and true or false
+				if st.running then
+					if not want then
+						Stop(P)
+					elseif type(P.OnProfileChanged) == "function" then
+						U.SafeCall(P.OnProfileChanged, P)
+					else
+						Stop(P)
+						Start(P)
+					end
+				elseif want then
 					Start(P)
 				end
-			elseif want then
-				Start(P)
 			end
 		end
 	end

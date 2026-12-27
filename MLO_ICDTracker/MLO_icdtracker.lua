@@ -1,8 +1,9 @@
--- MLO - ICD Tracker plugin (register + settings)
+-- MLO - Cooldowns plugin (register + settings)
 -- Created by Sorcher @ Icecrown
 --
--- Gear/bar overlays via LibInternalCooldowns; floating icons via aura + item DB
--- (TrinketCDs-style). Settings live under MLO AceDB profiles only.
+-- Gear internal-cooldown swipes via LibInternalCooldowns; floating icons via aura + item DB.
+-- Cooldown numbers on bars, gear, icons, and auras come from CooldownText.
+-- Settings live under MLO AceDB profiles only.
 local ADDON = ...
 local MLO = _G.MLO
 local ns = MLO and MLO.GetNamespace and MLO.GetNamespace()
@@ -481,13 +482,28 @@ do
 		scrollBar:SetValue(0)
 		scrollBar:SetValueStep(1)
 		scrollBar:SetScript("OnValueChanged", function() RefreshList() end)
+		scrollBar:EnableMouseWheel(true)
+		scrollBar:SetScript("OnMouseWheel", function(_, delta)
+			if ns.Widgets and ns.Widgets.InnerWheel then
+				ns.Widgets.InnerWheel(scrollBar, delta, 1)
+			else
+				local lo, hi = scrollBar:GetMinMaxValues()
+				local v = scrollBar:GetValue() - delta
+				if v < lo then v = lo elseif v > hi then v = hi end
+				scrollBar:SetValue(v)
+			end
+		end)
 
 		list:EnableMouseWheel(true)
 		list:SetScript("OnMouseWheel", function(_, delta)
-			local lo, hi = scrollBar:GetMinMaxValues()
-			local v = scrollBar:GetValue() - delta
-			if v < lo then v = lo elseif v > hi then v = hi end
-			scrollBar:SetValue(v)
+			if ns.Widgets and ns.Widgets.InnerWheel then
+				ns.Widgets.InnerWheel(scrollBar, delta, 1)
+			else
+				local lo, hi = scrollBar:GetMinMaxValues()
+				local v = scrollBar:GetValue() - delta
+				if v < lo then v = lo elseif v > hi then v = hi end
+				scrollBar:SetValue(v)
+			end
 		end)
 	end
 
@@ -533,53 +549,103 @@ do
 			if not R or not R.Current then return end
 			local cur = R.Current()
 			if not cur or cur.id ~= "icdtracker" then return end
-			if R.GetActiveTabId and R.GetActiveTabId(cur) ~= "trinkets" then return end
+			local tab = R.GetActiveTabId and R.GetActiveTabId(cur)
+			if tab ~= "trinkets" and tab ~= "internal/trinkets" then return end
 			Trinkets.Refresh()
 		end)
 	end
 end
 
+local function TextDb()
+	return P and P.db and P.db.cooldownText
+end
+
+local function TextGet(key)
+	return function()
+		local d = TextDb()
+		if d and d[key] ~= nil then return d[key] end
+		local defs = ICD.CooldownText and ICD.CooldownText.Defaults and ICD.CooldownText.Defaults()
+		return defs and defs[key]
+	end
+end
+
+local function TextSet(key)
+	return function(_, v)
+		local d = TextDb()
+		if d then d[key] = v end
+		if ICD.CooldownText then ICD.CooldownText.ApplySettings() end
+	end
+end
+
+local function StyleGet(period, key)
+	return function()
+		local d = TextDb()
+		local s = d and d.styles and d.styles[period]
+		return s and s[key]
+	end
+end
+
+local function StyleSet(period, key)
+	return function(_, v)
+		local d = TextDb()
+		if not d then return end
+		if type(d.styles) ~= "table" then d.styles = {} end
+		if type(d.styles[period]) ~= "table" then d.styles[period] = {} end
+		d.styles[period][key] = v
+		if ICD.CooldownText then ICD.CooldownText.ApplySettings() end
+	end
+end
+
+local function StyleColorGet(period)
+	return function()
+		local d = TextDb()
+		local s = d and d.styles and d.styles[period]
+		if not s then return { r = 1, g = 1, b = 1, a = 1 } end
+		return { r = s.r or 1, g = s.g or 1, b = s.b or 1, a = s.a or 1 }
+	end
+end
+
+local function StyleColorSet(period)
+	return function(_, v)
+		local d = TextDb()
+		if not d or type(v) ~= "table" then return end
+		if type(d.styles) ~= "table" then d.styles = {} end
+		if type(d.styles[period]) ~= "table" then d.styles[period] = {} end
+		local s = d.styles[period]
+		s.r = v.r or v[1] or 1
+		s.g = v.g or v[2] or 1
+		s.b = v.b or v[3] or 1
+		s.a = v.a or v[4] or 1
+		if ICD.CooldownText then ICD.CooldownText.ApplySettings() end
+	end
+end
+
 local defaults = {
-	gear = false, bars = false, macros = false, alpha = 0.8,
-	sets = false, enchants = true, text = false, hideReal = true,
+	gear = true, sets = false, enchants = true, hideReal = true,
+	cooldownsRev = 0,
 	icons = ICD.BuildIconDefaults and ICD.BuildIconDefaults() or {},
+	cooldownText = ICD.CooldownText and ICD.CooldownText.Defaults and ICD.CooldownText.Defaults() or {},
 }
 
 local def = {
 	id = "icdtracker",
-	name = "ICD Tracker",
+	name = "Cooldowns",
 	version = MLO.FeatureVersions and MLO.FeatureVersions.icdtracker or "",
 	category = "Combat",
-	desc = "Track internal cooldowns on gear, with optional floating trinket and enchant icons.",
+	desc = "Show internal cooldowns on gear and floating slot icons, and cooldown text on action bars, gear, and buffs.",
 	icon = "Interface\\Icons\\INV_Misc_PocketWatch_01",
 	defaultEnabled = false,
 	defaults = defaults,
 	settings = {}, -- filled from active settingsTabs tab by hub
 	settingsTabs = {
 		{
+			id = "internal",
+			label = "Internal cds",
+			desc = "Show icons of gear slots like trinkets, cloak, gloves, ring or boots enchants; anywhere on the screen with cooldown timers, glow on proc and be aware of invisible internal cooldowns.",
+			tabs = {
+		{
 			id = "main",
 			label = "#",
-			settings = {
-				{ type = "header", label = "Where to show" },
-				{ type = "toggle", key = "gear", label = "Gear slots", desc = "Show cooldown swipes on gear slots in the character panel." },
-				{ type = "toggle", key = "bars", label = "Action bars", desc = "Show cooldown swipes on action buttons that hold an equipped proc item." },
-				{ type = "toggle", key = "macros", label = "Trinket macros", desc = "Also show swipes on macros that use trinket slots or the item by name.",
-					disabled = function(p) return not (p and p.db and p.db.bars) end },
-				{ type = "header", label = "Look" },
-				{ type = "range", key = "alpha", label = "Swipe opacity", min = 0.2, max = 1, step = 0.05,
-					desc = "How opaque the cooldown swipe is." },
-				{ type = "toggle", key = "text", label = "Countdown text", desc = "Show remaining seconds on the swipe. If off, OmniCC can still show text if you use it." },
-				{ type = "header", label = "Sources" },
-				{ type = "toggle", key = "enchants", label = "Enchants and meta gems", desc = "Track common weapon/cloak enchants and meta gem procs." },
-				{ type = "toggle", key = "sets", label = "Set bonuses", desc = "Track tier set procs on equipped set pieces." },
-				{ type = "toggle", key = "hideReal", label = "Real cooldown wins", desc = "Show the item's own use cooldown instead of the internal cooldown while the use cooldown is running." },
-				{ type = "execute", key = "test", label = "Test swipe", desc = "Show a 10-second fake cooldown on your equipped trinkets.",
-					func = function() if ICD.Overlay then ICD.Overlay.TestSwipe() end end },
-			},
-		},
-		{
-			id = "icons",
-			label = "Icons",
 			settings = {
 				{ type = "execute", label = "Toggle drag mode", desc = "Unlock the icons so you can drag them. The window collapses while you move them.",
 					hidden = function()
@@ -595,14 +661,26 @@ local def = {
 					desc = "Hide an icon when it has no cooldown or active proc." },
 				{ type = "toggle", get = IconGet("useOnClick"), set = IconSet("useOnClick"), label = "Use on click",
 					desc = "Click a usable trinket icon to use that trinket.", requiresReload = true },
-				{ type = "toggle", get = IconGet("showDecimals"), set = IconSet("showDecimals"), label = "Decimal cooldown text",
-					desc = "Show tenths of a second on built-in cooldown text. Ignored if OmniCC is loaded." },
 				{ type = "toggle", get = IconGet("stacksBottom"), set = IconSet("stacksBottom"), label = "Stacks at bottom",
 					desc = "Show stack count at the bottom of the icon." },
 				{ type = "toggle", get = IconGet("force30"), set = IconSet("force30"), label = "Force 30s on equip swap",
 					desc = "When you swap a proc item, start at most a 30-second internal cooldown." },
 				{ type = "toggle", get = IconGet("showProcIcon"), set = IconSet("showProcIcon"), label = "Show proc icon",
 					desc = "While a proc buff is up on non-trinket slots, show the spell icon. Trinkets stay on the item icon unless you change them on the Trinkets tab." },
+				{ type = "execute", label = "Test swipe", desc = "Show a 10-second fake internal cooldown on your equipped trinkets.",
+					func = function() if ICD.Overlay then ICD.Overlay.TestSwipe() end end },
+			},
+		},
+		{
+			id = "icons",
+			label = "Icons",
+			settings = {
+				{ type = "execute", label = "Toggle drag mode", desc = "Unlock the icons so you can drag them. The window collapses while you move them.",
+					hidden = function()
+						local d = Icons()
+						return not (d and d.enabled)
+					end,
+					func = function() if ICD.Controls then ICD.Controls.ToggleDrag() end end },
 				{ type = "header", label = "Slots" },
 				{ type = "toggle", width = "half", get = SlotShowGet(13), set = SlotShowSet(13), label = "Trinket 1" },
 				{ type = "toggle", width = "half", get = SlotShowGet(14), set = SlotShowSet(14), label = "Trinket 2" },
@@ -652,7 +730,6 @@ local def = {
 				{ type = "range", label = "Border margin", min = 0, max = 20, step = 1, get = SlotGet("border"), set = SlotSet("border") },
 				{ type = "range", label = "Edge size", min = 1, max = 24, step = 1, get = SlotGet("edge"), set = SlotSet("edge") },
 				{ type = "toggle", label = "Show item level", get = SlotGet("showIlvl"), set = SlotSet("showIlvl") },
-				{ type = "range", label = "CD text size %", min = 10, max = 100, step = 1, get = SlotGet("cdSize"), set = SlotSet("cdSize") },
 				{ type = "range", label = "Stacks size %", min = 10, max = 100, step = 1, get = SlotGet("stacksSize"), set = SlotSet("stacksSize") },
 				{ type = "range", label = "Ilvl size %", min = 10, max = 100, step = 1, get = SlotGet("ilvlSize"), set = SlotSet("ilvlSize") },
 			},
@@ -682,6 +759,7 @@ local def = {
 			id = "fonts",
 			label = "Fonts",
 			settings = {
+				{ type = "description", label = "This font is used for stack counts and item level. Cooldown numbers use Actionbars, Style." },
 				{ type = "select", label = "Font", values = FontValues,
 					get = IconGet("fontFile"),
 					set = function(_, v)
@@ -720,8 +798,130 @@ local def = {
 				},
 			},
 		},
+			},
+		},
+		{
+			id = "actionbars",
+			label = "Actionbars",
+			desc = "Show cooldown text on action bars, gear slots, and buff and debuff icons.",
+			tabs = {
+				{
+					id = "main",
+					label = "#",
+					settings = {
+						{ type = "toggle", get = TextGet("enabled"), set = TextSet("enabled"), label = "Show the duration countdowns",
+							desc = "Show remaining time on action bars, gear slots, and floating icons." },
+						{ type = "toggle", get = TextGet("scaleText"), set = TextSet("scaleText"), label = "Scale text to fit inside frames",
+							desc = "Shrink or grow the number with the size of the button." },
+						{ type = "range", get = TextGet("minDuration"), set = TextSet("minDuration"), label = "Minimum cooldown duration to display text",
+							min = 0, max = 30, step = 0.5,
+							desc = "Cooldowns shorter than this do not show a number. Default 3 seconds hides the global cooldown." },
+						{ type = "range", get = TextGet("minFontSize"), set = TextSet("minFontSize"), label = "Minimum font size for showing countdown numbers",
+							min = 2, max = 64, step = 1,
+							desc = "Hide the number when the scaled text would be smaller than this." },
+					},
+				},
+				{
+					id = "style",
+					label = "Style",
+					settings = {
+						{ type = "select", label = "Font", values = FontValues,
+							get = TextGet("fontFace"), set = TextSet("fontFace") },
+						{ type = "range", get = TextGet("fontSize"), set = TextSet("fontSize"), label = "Base size",
+							min = 2, max = 48, step = 1 },
+						{ type = "select", get = TextGet("fontOutline"), set = TextSet("fontOutline"), label = "Outline",
+							values = { NONE = "None", OUTLINE = "Thin", THICKOUTLINE = "Thick" } },
+						{ type = "select", get = TextGet("effect"), set = TextSet("effect"), label = "Finish effect",
+							values = { none = "None", pulse = "Pulse" },
+							desc = "Flash the icon when a long cooldown finishes." },
+						{ type = "range", get = TextGet("minEffectDuration"), set = TextSet("minEffectDuration"), label = "Minimum duration for finish effect",
+							min = 0, max = 60, step = 1,
+							desc = "Only play the finish effect for cooldowns at least this long." },
+						{ type = "header", label = "Soon" },
+						{ type = "color", width = "half", label = "Soon colour", get = StyleColorGet("soon"), set = StyleColorSet("soon") },
+						{ type = "range", width = "half", label = "Soon scale", min = 0.5, max = 2, step = 0.05,
+							get = StyleGet("soon", "scale"), set = StyleSet("soon", "scale") },
+						{ type = "header", label = "Seconds" },
+						{ type = "color", width = "half", label = "Seconds colour", get = StyleColorGet("seconds"), set = StyleColorSet("seconds") },
+						{ type = "range", width = "half", label = "Seconds scale", min = 0.5, max = 2, step = 0.05,
+							get = StyleGet("seconds", "scale"), set = StyleSet("seconds", "scale") },
+						{ type = "header", label = "Minutes" },
+						{ type = "color", width = "half", label = "Minutes colour", get = StyleColorGet("minutes"), set = StyleColorSet("minutes") },
+						{ type = "range", width = "half", label = "Minutes scale", min = 0.5, max = 2, step = 0.05,
+							get = StyleGet("minutes", "scale"), set = StyleSet("minutes", "scale") },
+						{ type = "header", label = "Hours" },
+						{ type = "color", width = "half", label = "Hours colour", get = StyleColorGet("hours"), set = StyleColorSet("hours") },
+						{ type = "range", width = "half", label = "Hours scale", min = 0.5, max = 2, step = 0.05,
+							get = StyleGet("hours", "scale"), set = StyleSet("hours", "scale") },
+					},
+				},
+				{
+					id = "auras",
+					label = "Buffs & Debuffs",
+					settings = {
+						{ type = "description", label = "Show or hide the remaining time drawn on aura icons." },
+						{ type = "header", label = "Player" },
+						{ type = "toggle", width = "half", get = TextGet("playerBuffs"), set = TextSet("playerBuffs"), label = "Player buffs" },
+						{ type = "toggle", width = "half", get = TextGet("playerDebuffs"), set = TextSet("playerDebuffs"), label = "Player debuffs" },
+						{ type = "header", label = "Target" },
+						{ type = "toggle", width = "half", get = TextGet("targetBuffs"), set = TextSet("targetBuffs"), label = "Target buffs" },
+						{ type = "toggle", width = "half", get = TextGet("targetDebuffs"), set = TextSet("targetDebuffs"), label = "Target debuffs" },
+						{ type = "header", label = "Focus" },
+						{ type = "toggle", width = "half", get = TextGet("focusBuffs"), set = TextSet("focusBuffs"), label = "Focus buffs" },
+						{ type = "toggle", width = "half", get = TextGet("focusDebuffs"), set = TextSet("focusDebuffs"), label = "Focus debuffs" },
+						{ type = "header", label = "List of buff & debuff names to never show cooldown text on" },
+						{ type = "description", label = "Matching buffs and debuffs stay on the unit frame, without a cooldown number." },
+						{
+							type = "custom",
+							height = 268,
+							setup = function(host)
+								if ICD.AuraHide then ICD.AuraHide.Mount(host) end
+							end,
+							refresh = function()
+								if ICD.AuraHide then ICD.AuraHide.Refresh() end
+							end,
+							teardown = function()
+								if ICD.AuraHide then ICD.AuraHide.Unmount() end
+							end,
+						},
+					},
+				},
+			},
+		},
 	},
 }
+
+local function CopyMissing(dst, src)
+	if type(dst) ~= "table" or type(src) ~= "table" then return end
+	for k, v in pairs(src) do
+		if dst[k] == nil then
+			if type(v) == "table" then
+				local copy = {}
+				CopyMissing(copy, v)
+				dst[k] = copy
+			else
+				dst[k] = v
+			end
+		elseif type(v) == "table" and type(dst[k]) == "table" then
+			CopyMissing(dst[k], v)
+		end
+	end
+end
+
+local function SlotFullyOffScreen(cfg)
+	local x, y = tonumber(cfg.x), tonumber(cfg.y)
+	if not x or not y then return true end
+	local size = tonumber(cfg.size) or 30
+	local sw = (_G.UIParent and _G.UIParent.GetWidth and _G.UIParent:GetWidth()) or 0
+	local sh = (_G.UIParent and _G.UIParent.GetHeight and _G.UIParent:GetHeight()) or 0
+	if sw < 1 or sh < 1 then return false end
+	local halfW, halfH = sw / 2, sh / 2
+	local left = halfW + x - size / 2
+	local right = halfW + x + size / 2
+	local bottom = halfH + y - size / 2
+	local top = halfH + y + size / 2
+	return right < 0 or left > sw or top < 0 or bottom > sh
+end
 
 local function EnsureSlotDefaults(db)
 	if not db or type(db.icons) ~= "table" then return end
@@ -733,10 +933,19 @@ local function EnsureSlotDefaults(db)
 	local defs = ICD.SlotDefaults
 	if not defs then return end
 	for _, id in ipairs(ICD.SORTED_SLOTS or {}) do
-		if type(slots[id]) ~= "table" and defs[id] then
-			local copy = {}
-			for k, v in pairs(defs[id]) do copy[k] = v end
-			slots[id] = copy
+		local defSlot = defs[id]
+		if defSlot then
+			if type(slots[id]) ~= "table" then
+				local copy = {}
+				for k, v in pairs(defSlot) do copy[k] = v end
+				slots[id] = copy
+			else
+				CopyMissing(slots[id], defSlot)
+				if SlotFullyOffScreen(slots[id]) then
+					slots[id].x = defSlot.x
+					slots[id].y = defSlot.y
+				end
+			end
 		end
 	end
 	if type(db.icons.trinketOverrides) ~= "table" then
@@ -744,16 +953,60 @@ local function EnsureSlotDefaults(db)
 	end
 end
 
+local function EnsureCooldownDefaults(db)
+	if not db then return end
+	local defs = ICD.CooldownText and ICD.CooldownText.Defaults and ICD.CooldownText.Defaults() or defaults.cooldownText
+	if type(db.cooldownText) ~= "table" then
+		local copy = {}
+		CopyMissing(copy, defs)
+		db.cooldownText = copy
+	else
+		CopyMissing(db.cooldownText, defs)
+	end
+end
+
+-- AceDB keeps a saved false even after the Lua default changes to true.
+local function MigrateDb(db)
+	if type(db) ~= "table" then return end
+	if db.cooldownsRev ~= 1 then
+		db.gear = true
+		db.bars = nil
+		db.macros = nil
+		db.text = nil
+		db.alpha = nil
+		db.cooldownsRev = 1
+	end
+	EnsureSlotDefaults(db)
+	EnsureCooldownDefaults(db)
+	if db.cooldownsRev ~= 2 then
+		local ct = db.cooldownText
+		if type(ct) == "table" then
+			if ct.playerBuffs == true then ct.playerBuffs = false end
+			if ct.playerDebuffs == true then ct.playerDebuffs = false end
+			if ct.targetBuffs == true then ct.targetBuffs = false end
+			if ct.targetDebuffs == true then ct.targetDebuffs = false end
+			if ct.focusBuffs == true then ct.focusBuffs = false end
+			if ct.focusDebuffs == true then ct.focusDebuffs = false end
+			if ct.fontSize == 18 then ct.fontSize = 15 end
+			if ct.minFontSize == 9 then ct.minFontSize = 10 end
+			ct.tenthsDuration = nil
+		end
+		db.cooldownsRev = 2
+	end
+end
+
 function def:OnInitialize()
 	P = self
 	ICD.plugin = self
-	EnsureSlotDefaults(self.db)
+	MigrateDb(self.db)
 	if ICD.Overlay then ICD.Overlay.Bind(self) end
 end
 
 function def:OnEnable()
 	P = self
 	ICD.plugin = self
+	MigrateDb(self.db)
+	if ICD.CooldownText then ICD.CooldownText.OnEnable(self) end
 	if ICD.Overlay then ICD.Overlay.OnEnable(self) end
 	if ICD.Icons then ICD.Icons.OnEnable(self) end
 	if ICD.Trinkets and ICD.Trinkets.EnsureWatcher then ICD.Trinkets.EnsureWatcher() end
@@ -763,18 +1016,21 @@ function def:OnDisable()
 	if ICD.Controls and ICD.Controls.OnDisable then ICD.Controls.OnDisable() end
 	if ICD.Icons then ICD.Icons.OnDisable() end
 	if ICD.Overlay then ICD.Overlay.OnDisable(self) end
+	if ICD.CooldownText then ICD.CooldownText.OnDisable() end
 end
 
 function def:OnSettingChanged(key)
 	if ICD.Overlay then ICD.Overlay.ApplySettings() end
+	if ICD.CooldownText then ICD.CooldownText.ApplySettings() end
 	if key == nil or key == "icons" or type(key) ~= "string" then
 		if ICD.Icons then ICD.Icons.EnsureEnabled() end
 	end
 end
 
 function def:OnProfileChanged()
-	EnsureSlotDefaults(self.db)
+	MigrateDb(self.db)
 	if ICD.Overlay then ICD.Overlay.ApplySettings() end
+	if ICD.CooldownText then ICD.CooldownText.ApplySettings() end
 	if ICD.Icons then ICD.Icons.EnsureEnabled() end
 end
 
@@ -787,13 +1043,13 @@ function def:slash(msg)
 	elseif strfind(msg, "^%s*$") then
 		if _G.MLO and _G.MLO.OpenPlugin then _G.MLO:OpenPlugin(self.id) end
 	else
-		local buttons, active, listening = 0, 0, false
+		local active, listening = 0, false
 		if ICD.Overlay and ICD.Overlay.GetStatus then
-			buttons, active, listening = ICD.Overlay.GetStatus()
+			active, listening = ICD.Overlay.GetStatus()
 		end
 		local icons = ICD.Icons and ICD.Icons.GetFrameCount and ICD.Icons.GetFrameCount() or 0
-		self:Print(strformat("buttons tracked: %d, active ICDs: %d, icons: %d, listening: %s. Commands: test, status, drag",
-			buttons, active, icons, tostring(listening)))
+		self:Print(strformat("active ICDs: %d, icons: %d, listening: %s. Commands: test, status, drag",
+			active, icons, tostring(listening)))
 	end
 end
 

@@ -429,19 +429,27 @@ local function Build()
 	end)
 	scrollBar:EnableMouseWheel(true)
 	scrollBar:SetScript("OnMouseWheel", function(_, delta)
-		local v = (scrollBar:GetValue() or 0) - delta
-		local lo, hi = scrollBar:GetMinMaxValues()
-		if v < lo then v = lo end
-		if v > hi then v = hi end
-		scrollBar:SetValue(v)
+		if ns.Widgets and ns.Widgets.InnerWheel then
+			ns.Widgets.InnerWheel(scrollBar, delta, 1)
+		else
+			local v = (scrollBar:GetValue() or 0) - delta
+			local lo, hi = scrollBar:GetMinMaxValues()
+			if v < lo then v = lo end
+			if v > hi then v = hi end
+			scrollBar:SetValue(v)
+		end
 	end)
 	list:EnableMouseWheel(true)
 	list:SetScript("OnMouseWheel", function(_, delta)
-		local v = (scrollBar:GetValue() or 0) - delta
-		local lo, hi = scrollBar:GetMinMaxValues()
-		if v < lo then v = lo end
-		if v > hi then v = hi end
-		scrollBar:SetValue(v)
+		if ns.Widgets and ns.Widgets.InnerWheel then
+			ns.Widgets.InnerWheel(scrollBar, delta, 1)
+		else
+			local v = (scrollBar:GetValue() or 0) - delta
+			local lo, hi = scrollBar:GetMinMaxValues()
+			if v < lo then v = lo end
+			if v > hi then v = hi end
+			scrollBar:SetValue(v)
+		end
 	end)
 
 	detail = CreateFrame("Frame", nil, root)

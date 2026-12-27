@@ -677,6 +677,7 @@ local LATAM_WEIGHT = {
 	escribeme = 2, escribenos = 2, contactame = 2, mensaje = 2,
 	tanke = 2, tanque = 2, sanador = 2, sanadores = 2, dpsero = 2, dpsera = 2,
 	hardmode = 1, hermode = 1, -- often paired with ES words on Icecrown
+	ayude = 2, foso = 2, heler = 2, -- Icecrown Spanish LFG: "heler que me ayude en far foso"
 	novatos = 2, novato = 2, serios = 2, serio = 1,
 	-- Portuguese (recruitment spam often uses BR slang: pra, recrutando)
 	procuro = 3, obrigado = 3, obrigada = 3, alguem = 3, voces = 2, voce = 2,
@@ -699,7 +700,11 @@ local LATAM_WEIGHT = {
 	ativos = 2, ativo = 2, valeu = 2, pfv = 2, bora = 2,
 	-- Common Icecrown LatAm LFG / guild spam stems
 	latam = 2, latina = 2, latino = 2, latinos = 2, espanol = 3, spanish = 1,
-	brasileiro = 3, brasileira = 3, brasil = 2, argentina = 2, mexico = 1, chile = 1,
+	brasileiro = 3, brasileira = 3, brasileiros = 3, brasileiras = 3, brasil = 2,
+	invitando = 3, convidando = 3, ajudando = 2, ajudar = 2, ajudamos = 2,
+	equiparem = 2, equipar = 2, equipando = 2, abertos = 2, aberto = 2, abertas = 2,
+	queiram = 2, queira = 2, aprender = 2, raiddar = 2, raidar = 2,
+	argentina = 2, mexico = 1, chile = 1,
 	colombia = 2, peru = 1, venezuela = 2, uruguay = 1,
 }
 
@@ -973,6 +978,28 @@ local function RussianHit(cyr, latin)
 	return (cyr / letters) >= RU_MIN_RATIO
 end
 
+-- Latin transliteration used on Icecrown (Набор -> Ha6op / nabor, игроков -> igrokov).
+local RU_TRANSLIT = {
+	nabor = 1, habop = 2, nabore = 2,
+	igrokov = 3, igrok = 2, igroki = 2, urpokob = 3,
+	opytnih = 3, opytnyh = 3, opytom = 3, onbitom = 3,
+	vedet = 2, aktubhbix = 3, taktuk = 2, znahuem = 2,
+	drakonom = 2, achivami = 2, peug = 2, kueb = 2, muhck = 2,
+}
+
+local function FoldRuTranslit(s)
+	s = lower(s)
+	s = gsub(s, "6", "b")
+	s = gsub(s, "3", "z")
+	return s
+end
+
+local function RussianTranslitHit(msg)
+	local folded = FoldRuTranslit(StripChatCodes(msg))
+	local _, hits = WordListScore(folded, RU_TRANSLIT)
+	return hits >= LANG_MIN_WORDS
+end
+
 local function WordListHit(folded, weights)
 	local _, hits = WordListScore(folded, weights)
 	return hits >= LANG_MIN_WORDS
@@ -981,7 +1008,7 @@ end
 local function IsRussianText(msg)
 	local raw = StripChatCodes(msg)
 	local cyr, latin = ScanScripts(raw)
-	return RussianHit(cyr, latin)
+	return RussianHit(cyr, latin) or RussianTranslitHit(raw)
 end
 
 local function IsWordListText(msg, weights)
@@ -1078,7 +1105,7 @@ local function LanguageBlocked(event, msg, channelLine, channelName)
 	if ru or la then
 		cyr, latin = ScanScripts(raw)
 	end
-	if ru and RussianHit(cyr, latin) then
+	if ru and (RussianHit(cyr, latin) or RussianTranslitHit(raw)) then
 		return true, "Russian"
 	end
 
@@ -1740,6 +1767,7 @@ function CF.Bind(P)
 	local enableFromCfx = CF.MigrateFromChatFilterX(P)
 	if P and P.db and P.db.importedFromCfx then
 		CF.SyncDefaultButtonFilters(P.db)
+		CF.SyncDefaultGlobalText(P.db)
 	end
 	if enableFromCfx ~= nil and ns.db and ns.db.profile and ns.db.profile.plugins and not CF._cfxEnableApplied then
 		local rec = ns.db.profile.plugins[P.id]

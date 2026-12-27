@@ -1,4 +1,4 @@
--- MLO - ICD Tracker / Icons.lua: floating trinket/enchant icon HUD
+-- MLO - Cooldowns / Icons.lua: floating trinket/enchant icon HUD
 -- Created by Sorcher @ Icecrown
 -- Behaviour adapted from TrinketCDs (Ridepad / fork); MLO UI and settings.
 local ADDON = ...
@@ -35,10 +35,8 @@ local frames = {}
 local itemsCache = {}
 local pendingItemInfo = {} -- itemID -> true while waiting for item info
 local MarkPending -- forward: defined with infoWatcher below
-local PRECISION = { [0] = "%d", [1] = "%.1f" }
 local TEXT_OVERLAY_LEVEL = 30
 local enabled = false
-local OmniCC = _G.OmniCC
 
 local function IconsDb()
 	local P = ICD.plugin
@@ -114,33 +112,57 @@ local function NewNotTrinket(itemID, buffID)
 	return item
 end
 
-local function SyncSecureSlot(self)
-	if not self.secureBtn or InCombatLockdown() then return end
-	self.secureBtn:SetAttribute("item", self.slotID)
+local function ShownSlot(self)
+	return self.itemSlot or self.slotID
 end
 
-local function CheckOtherRing(self)
-	local other = self.slotID == 11 and 12 or 11
-	local itemID = GetInventoryItemID("player", other)
-	local buffID = DB.ASHEN_RINGS[itemID]
-	if buffID then
-		self.slotID = other
-		SyncSecureSlot(self)
-		return itemID, buffID
-	end
+local function SyncSecureSlot(self)
+	if not self.secureBtn or InCombatLockdown() then return end
+	self.secureBtn:SetAttribute("item", ShownSlot(self))
+end
+
+-- Prefer finger 11. If it is empty, show finger 12 without changing the frame slot id.
+local function ResolveRingSlot()
+	local id11 = GetInventoryItemID("player", 11)
+	if id11 then return 11, id11 end
+	local id12 = GetInventoryItemID("player", 12)
+	if id12 then return 12, id12 end
+	return 11, nil
 end
 
 local function GetItemForFrame(self)
-	local itemID = GetInventoryItemID("player", self.slotID)
+	local slotID = self.slotID
+	local itemID = GetInventoryItemID("player", slotID)
+	if self.procType == "ring" then
+		slotID, itemID = ResolveRingSlot()
+		self.itemSlot = slotID
+		if not itemID then return end
+		local buffID = DB.ASHEN_RINGS[itemID]
+		if buffID then return NewNotTrinket(itemID, buffID) end
+		return itemsCache[itemID] or NewItem(itemID)
+	end
+	self.itemSlot = slotID
 	local item = itemsCache[itemID]
+	local weaponSlot = slotID == 16 or slotID == 17
+	if self.procType == "enchant" and weaponSlot then
+		if not itemID then return end
+		local link = GetInventoryItemLink("player", slotID)
+		local enchID = link and EnchantIdFromLink(link)
+		local buffID = enchID and DB.ENCHANTS[enchID]
+		if buffID then
+			if item and item.spell_ID == buffID then return item end
+			return NewNotTrinket(itemID, buffID)
+		end
+		return item or NewItem(itemID)
+	end
 	if self.procType == "enchant" then
-		local link = GetInventoryItemLink("player", self.slotID)
+		local link = GetInventoryItemLink("player", slotID)
 		if not link then return end
 		local enchID = EnchantIdFromLink(link)
 		local buffID = enchID and DB.ENCHANTS[enchID]
 		if item and item.spell_ID == buffID then return item end
 		if not buffID then
-			local _, _, hasCd = GetInventoryItemCooldown("player", self.slotID)
+			local _, _, hasCd = GetInventoryItemCooldown("player", slotID)
 			if hasCd == 0 then return end
 		end
 		return NewNotTrinket(itemID, buffID)
@@ -148,10 +170,6 @@ local function GetItemForFrame(self)
 		return item
 	elseif self.procType == "trinket" then
 		return NewTrinket(itemID)
-	elseif self.procType == "ring" then
-		local buffID = DB.ASHEN_RINGS[itemID]
-		if not buffID then itemID, buffID = CheckOtherRing(self) end
-		return buffID and NewNotTrinket(itemID, buffID)
 	end
 end
 
@@ -316,10 +334,11 @@ local function ItemUsedCheck(self)
 	if ICD.IsOnUseItem then self.isUsable = ICD.IsOnUseItem(self.item.ID) or self.isUsable end
 	if not self.isUsable then return end
 	local cdStart, cdDur
+	local slotID = ShownSlot(self)
 	if ICD.GetUseCooldown then
-		cdStart, cdDur = ICD.GetUseCooldown(self.item.ID, self.slotID)
+		cdStart, cdDur = ICD.GetUseCooldown(self.item.ID, slotID)
 	else
-		cdStart, cdDur = GetInventoryItemCooldown("player", self.slotID)
+		cdStart, cdDur = GetInventoryItemCooldown("player", slotID)
 	end
 	if not cdStart or not cdDur or cdDur <= 1.5 then return end
 	local chicken = ICD.Controls.GetChickenId()
@@ -472,7 +491,7 @@ local function ItemChanged(self)
 	local now = GetTime()
 	local fullCd = self.item.CD
 	if not fullCd or fullCd <= 0 then
-		fullCd = ICD.GetEquipSwapCD and ICD.GetEquipSwapCD(self.slotID, self.item.ID)
+		fullCd = ICD.GetEquipSwapCD and ICD.GetEquipSwapCD(ShownSlot(self), self.item.ID)
 	end
 	if not fullCd or fullCd <= 0 then return end
 	local d = IconsDb()
@@ -501,7 +520,7 @@ local function ItemUpdate(self)
 	self.ilvlText:SetText(item.ilvl or "")
 	local rgb = DB.ITEM_QUALITY[item.quality] or DB.ITEM_QUALITY[1]
 	self.ilvlText:SetTextColor(rgb())
-	local _, _, usable = GetInventoryItemCooldown("player", self.slotID)
+	local _, _, usable = GetInventoryItemCooldown("player", ShownSlot(self))
 	self.isUsable = (ICD.IsOnUseItem and ICD.IsOnUseItem(item.ID)) or usable == 1
 	-- A zero ICD means the proc has no internal cooldown. On-use items still tick their use cooldown.
 	self.noSwapCd = (not self.isUsable) and item.CD == 0
@@ -542,7 +561,6 @@ local function RedrawFrame(self)
 	local font = d.fontFile or ICD.DEFAULT_FONT
 	SetFont(self.stacksText, iconSize, cfg.stacksSize or 50, font)
 	SetFont(self.ilvlText, iconSize, cfg.ilvlSize or 25, font)
-	SetFont(self.cdText, iconSize, cfg.cdSize or 40, font)
 	if not InCombatLockdown() then
 		self:SetWidth(iconSize); self:SetHeight(iconSize)
 		self:ClearAllPoints()
@@ -607,12 +625,12 @@ local function OnEvent(self, event, arg1, arg2)
 	elseif event == "PLAYER_EQUIPMENT_CHANGED" or event == "UNIT_INVENTORY_CHANGED" then
 		if event == "UNIT_INVENTORY_CHANGED" and arg1 ~= "player" then return end
 		if event == "PLAYER_EQUIPMENT_CHANGED" and DB.ITEM_GROUP[arg1] ~= self.itemGroup then return end
-		if self.swapBackItemId == GetInventoryItemID("player", self.slotID) then
+		if self.swapBackItemId == GetInventoryItemID("player", ShownSlot(self)) then
 			self.swapBackItemId = nil
 		end
-		local oldItem, oldSlot = self.item, self.slotID
+		local oldItem, oldSlot = self.item, ShownSlot(self)
 		ItemUpdate(self)
-		if oldItem == self.item and oldSlot == self.slotID then return end
+		if oldItem == self.item and oldSlot == ShownSlot(self) then return end
 		ItemChanged(self)
 	elseif event == "PLAYER_ENTERING_WORLD" then
 		if not self.item then ItemUpdate(self) end
@@ -627,6 +645,7 @@ local function CreateItemFrame(slotID)
 	local name = "MLOICDIcon" .. slotID
 	local self = CreateFrame("Frame", name, UIParent)
 	self.slotID = slotID
+	self.itemSlot = slotID
 	self.itemGroup = DB.ITEM_GROUP[slotID]
 	self.procType = DB.ITEM_PROC_TYPES[slotID]
 	self.GetSlotCfg = function() return SlotCfg(self.slotID) end
@@ -643,44 +662,6 @@ local function CreateItemFrame(slotID)
 	if self.cooldown.SetEdgeScale then self.cooldown:SetEdgeScale(0) end
 
 	EnsureSecureButton(self)
-
-	if not OmniCC then
-		self.cdText = self.cooldown:CreateFontString(nil, "OVERLAY")
-		self.cdText:SetShadowColor(0, 0, 0, 1)
-		self.cdText:SetShadowOffset(1, -1)
-		self.cdText:SetPoint("CENTER")
-		self.cooldown:SetScript("OnUpdate", function()
-			if not self.cooldownEnd then return end
-			local diff = self.cooldownEnd - GetTime()
-			local dd = IconsDb()
-			local decimals = dd and dd.showDecimals and 1 or 0
-			local mode, key
-			if diff > 100 then
-				mode = 2
-				key = floor(diff / 60)
-			elseif diff < 0.1 then
-				self.cooldownEnd = nil
-				self.cdShown = nil
-				self.cdMode = nil
-				self.cdText:SetText("")
-				return
-			elseif decimals == 1 then
-				mode = 1
-				key = floor(diff * 10 + 0.5)
-			else
-				mode = 0
-				key = floor(diff)
-			end
-			if self.cdMode == mode and self.cdShown == key then return end
-			self.cdMode = mode
-			self.cdShown = key
-			if mode == 2 then
-				self.cdText:SetFormattedText("%dm", key)
-			else
-				self.cdText:SetFormattedText(PRECISION[decimals], diff)
-			end
-		end)
-	end
 
 	self.textOverlay = CreateFrame("Frame", nil, self)
 	self.textOverlay:SetAllPoints()
@@ -719,7 +700,7 @@ local function FinishPendingItem(itemID)
 	pendingItemInfo[itemID] = nil
 	if not enabled then return end
 	for _, frame in pairs(frames) do
-		if GetInventoryItemID("player", frame.slotID) == itemID then
+		if GetInventoryItemID("player", ShownSlot(frame)) == itemID then
 			ItemUpdate(frame)
 			RedrawFrame(frame)
 		end
@@ -812,7 +793,6 @@ function Icons.OnEnable(plugin)
 	end
 	enabled = true
 	RegisterLib()
-	OmniCC = _G.OmniCC
 	for _, slotID in ipairs(ICD.SORTED_SLOTS) do
 		local frame = frames[slotID]
 		if not frame then
@@ -840,7 +820,11 @@ function Icons.OnDisable()
 	enabled = false
 	UnregisterLib()
 	wipe(pendingItemInfo)
-	if ICD.Controls then ICD.Controls.dragUnlock = false end
+	if ICD.Controls and ICD.Controls.OnDisable then
+		ICD.Controls.OnDisable()
+	elseif ICD.Controls then
+		ICD.Controls.dragUnlock = false
+	end
 	for _, frame in pairs(frames) do
 		ICD.Glow.Stop(frame)
 		frame:Hide()

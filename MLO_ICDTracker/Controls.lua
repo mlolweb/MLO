@@ -129,6 +129,7 @@ function Controls.OnMouseDown(self, button)
 		return
 	end
 	if not self.item then return end
+	local slotID = self.itemSlot or self.slotID
 	local chicken = Controls.GetChickenId()
 	if button == "LeftButton" then
 		if IsControlKeyDown() then
@@ -136,26 +137,26 @@ function Controls.OnMouseDown(self, button)
 			for i = 0, 4 do
 				local free, bagType = GetContainerNumFreeSlots(i)
 				if bagType == 0 and free > 0 then
-					PickupInventoryItem(self.slotID)
+					PickupInventoryItem(slotID)
 					if i == 0 then PutItemInBackpack() else PutItemInBag(i + CONTAINER_BAG_OFFSET) end
 					return
 				end
 			end
 		elseif IsShiftKeyDown() then
-			if self.slotID == 13 then
+			if slotID == 13 then
 				EquipItemByName(self.item.ID, 14)
-			elseif self.slotID == 14 then
+			elseif slotID == 14 then
 				EquipItemByName(self.item.ID, 13)
 			end
 		elseif IsAltKeyDown() then
 			local name = GetItemInfo(self.item.ID)
-			if name then EquipItemByName(name, self.slotID) end
+			if name then EquipItemByName(name, slotID) end
 		end
 	elseif button == "RightButton" and IsControlKeyDown() then
 		if self.item.ID == chicken then
-			if self.itemIdBeforeSwap then EquipItemByName(self.itemIdBeforeSwap, self.slotID) end
+			if self.itemIdBeforeSwap then EquipItemByName(self.itemIdBeforeSwap, slotID) end
 		else
-			EquipItemByName(chicken, self.slotID)
+			EquipItemByName(chicken, slotID)
 		end
 	end
 end

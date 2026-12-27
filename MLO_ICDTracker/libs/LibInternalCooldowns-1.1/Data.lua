@@ -171,6 +171,8 @@ local enchants = {
 
 -- ICDs on metas assumed to be 45 sec. Needs testing.
 local metas = {	
+	[55382] = 41401,				-- Insightful Earthsiege Diamond
+	[32848] = 25901,				-- Insightful Earthstorm Diamond
 	[23454] = 25899,				-- Brutal Earthstorm Diamond
 	[55341] = 41385, 				-- Invigorating Earthsiege Diamond
 	[18803] = 25893,				-- Mystical Skyfire Diamond

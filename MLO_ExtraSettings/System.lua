@@ -11,6 +11,8 @@ local M = {}
 ES.RegisterModule("System", M)
 
 local lootTicker
+local lootMute = false
+local lootMuteHooked = false
 local viewport
 local hooksReady = false
 local savedCVars = {} -- key -> value before we changed it
@@ -20,6 +22,37 @@ local function P() return ES.Plugin() end
 
 local function StopLoot()
 	if lootTicker then lootTicker:Cancel(); lootTicker = nil end
+	lootMute = false
+end
+
+local function IsAlreadyLooted(msg)
+	if type(msg) ~= "string" or msg == "" then return false end
+	if ERR_LOOT_GONE and msg == ERR_LOOT_GONE then return true end
+	if ERR_LOOT_DIDNT_KILL and msg == ERR_LOOT_DIDNT_KILL then return true end
+	local low = string.lower(msg)
+	return string.find(low, "already looted", 1, true) ~= nil
+end
+
+local function HookLootMute()
+	if lootMuteHooked or not UIErrorsFrame or type(UIErrorsFrame.AddMessage) ~= "function" then return end
+	lootMuteHooked = true
+	local orig = UIErrorsFrame.AddMessage
+	UIErrorsFrame.AddMessage = function(self, msg, ...)
+		if lootMute and IsAlreadyLooted(msg) then return end
+		return orig(self, msg, ...)
+	end
+end
+
+local function SlotHasLoot(index)
+	if type(GetLootSlotType) == "function" then
+		local slotType = GetLootSlotType(index)
+		if slotType == LOOT_SLOT_MONEY or slotType == 2 then return true end
+	end
+	if type(GetLootSlotInfo) ~= "function" then return true end
+	local _, name, quantity = GetLootSlotInfo(index)
+	if type(name) ~= "string" or name == "" then return false end
+	if quantity ~= nil and (tonumber(quantity) or 0) <= 0 then return false end
+	return true
 end
 
 local function RememberCVar(name)
@@ -28,23 +61,22 @@ local function RememberCVar(name)
 	end
 end
 
-local function RestoreCVar(name, fallback)
+local function RestoreCVar(name)
 	local v = savedCVars[name]
 	if v ~= nil then
 		SetCVar(name, v)
-	elseif fallback ~= nil then
-		SetCVar(name, fallback)
+		savedCVars[name] = nil
 	end
 end
 
 local function ApplyCVars()
 	if not ES.IsRunning() then
-		RestoreCVar("ffxGlow", "1")
-		RestoreCVar("ffxDeath", "1")
-		RestoreCVar("ffxNetherWorld", "1")
-		RestoreCVar("weatherDensity", "3")
-		RestoreCVar("cameraDistanceMaxFactor", "1.9")
-		RestoreCVar("Sound_EnableEmoteSounds", "1")
+		RestoreCVar("ffxGlow")
+		RestoreCVar("ffxDeath")
+		RestoreCVar("ffxNetherWorld")
+		RestoreCVar("weatherDensity")
+		RestoreCVar("cameraDistanceMaxFactor")
+		RestoreCVar("Sound_EnableEmoteSounds")
 		return
 	end
 
@@ -52,7 +84,7 @@ local function ApplyCVars()
 		RememberCVar("ffxGlow")
 		SetCVar("ffxGlow", "0")
 	else
-		RestoreCVar("ffxGlow", "1")
+		RestoreCVar("ffxGlow")
 	end
 
 	if ES.Get("NoScreenEffects") then
@@ -61,15 +93,15 @@ local function ApplyCVars()
 		SetCVar("ffxDeath", "0")
 		SetCVar("ffxNetherWorld", "0")
 	else
-		RestoreCVar("ffxDeath", "1")
-		RestoreCVar("ffxNetherWorld", "1")
+		RestoreCVar("ffxDeath")
+		RestoreCVar("ffxNetherWorld")
 	end
 
 	if ES.Get("SetWeatherDensity") then
 		RememberCVar("weatherDensity")
 		SetCVar("weatherDensity", tostring(tonumber(ES.Get("WeatherLevel")) or 3))
 	else
-		RestoreCVar("weatherDensity", "3")
+		RestoreCVar("weatherDensity")
 	end
 
 	-- 3.3.5a: cameraDistanceMaxFactor
@@ -77,14 +109,14 @@ local function ApplyCVars()
 		RememberCVar("cameraDistanceMaxFactor")
 		SetCVar("cameraDistanceMaxFactor", "4")
 	else
-		RestoreCVar("cameraDistanceMaxFactor", "1.9")
+		RestoreCVar("cameraDistanceMaxFactor")
 	end
 
 	if ES.Get("NoRestedEmotes") then
 		RememberCVar("Sound_EnableEmoteSounds")
 		SetCVar("Sound_EnableEmoteSounds", "0")
 	else
-		RestoreCVar("Sound_EnableEmoteSounds", "1")
+		RestoreCVar("Sound_EnableEmoteSounds")
 	end
 end
 
@@ -124,17 +156,22 @@ end
 local function OnLootOpened()
 	if not ES.Get("FasterLooting") then return end
 	StopLoot()
+	HookLootMute()
+	lootMute = true
 	local plug = P()
 	local n = 0
 	lootTicker = Timers.New(plug, 0, function(t)
 		n = n + 1
 		if n > 50 or not LootFrame or not LootFrame:IsShown() then
 			t:Cancel(); lootTicker = nil
+			lootMute = false
 			return
 		end
 		local i
 		for i = GetNumLootItems(), 1, -1 do
-			LootSlot(i)
+			if SlotHasLoot(i) then
+				LootSlot(i)
+			end
 		end
 	end, 0.05)
 end

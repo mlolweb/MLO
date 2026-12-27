@@ -502,7 +502,7 @@ DB.ENCHANTS = {
     ["3225"] = 42976, -- Executioner
     ["3859"] = 55001, -- Springy Arachnoweave
     ["3605"] = 55001, -- Flexweave Underlay
-    -- ["3728"] = 55767, -- Darkglow
+    ["3728"] = 55767, -- Darkglow
 }
 
 DB.ENCHANT_PROC_CD = {
@@ -514,7 +514,7 @@ DB.ENCHANT_PROC_CD = {
     [42976] = 0,  -- Executioner
     [59620] = 0,  -- Berserking
     [64568] = 0,  -- Blood Draining
-    -- [55767] = 45, -- Darkglow
+    [55767] = 45, -- Darkglow
 }
 
 DB.ITEM_QUALITY = {

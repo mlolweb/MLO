@@ -1,11 +1,11 @@
 ## Interface: 30300
-## Title: MLO |cff69ccf0ICD Tracker|r
-## Notes: Internal cooldown tracker for MLO (LoadOnDemand).
+## Title: MLO |cff69ccf0Cooldowns|r
+## Notes: Internal cooldowns and cooldown text for MLO (LoadOnDemand).
 ## Author: Sorcher @ Icecrown
-## Version: 1.1
+## Version: 1.2
 ## Dependencies: MLO
 ## LoadOnDemand: 1
-## OptionalDeps: OmniCC, Bartender4, Dominos, LibSharedMedia-3.0
+## OptionalDeps: Dominos, LibSharedMedia-3.0
 ## X-Category: Utility
 
 libs\LibInternalCooldowns-1.1\lib.xml
@@ -16,4 +16,6 @@ Glow.lua
 Controls.lua
 Icons.lua
 Overlay.lua
+CooldownText.lua
+AuraHide.lua
 MLO_icdtracker.lua

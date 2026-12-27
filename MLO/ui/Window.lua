@@ -1163,10 +1163,8 @@ function listener:OnState(event, id)
 	if a then Win.OnPluginStateChanged(a) end
 end
 function listener:OnProfile()
-	if ns.Renderer and ns.Renderer.ClearReloadPending then
-		ns.Renderer.ClearReloadPending()
-	else
-		ns.needsReload = false
+	-- Profile copy/switch/reset needs Reload UI; do not clear a pending banner.
+	if ns.needsReload then
 		UpdateBanner()
 	end
 end

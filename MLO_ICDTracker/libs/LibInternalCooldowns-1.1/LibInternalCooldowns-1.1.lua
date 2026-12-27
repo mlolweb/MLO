@@ -15,8 +15,9 @@ MLO patches (see MLO\dev\patches\LibInternalCooldowns-1.1.md):
  - SPELL_AURA_REFRESH / SPELL_AURA_APPLIED_DOSE / SPELL_PERIODIC_* ignored
  - duplicate events of the same proc (within 1 s) are ignored
  - set bonus procs flagged (7th callback argument isSetBonus)
+ - set bonus pieces on head/hands are tracked (engineering skip is for shared procs only)
 ]]
-local MAJOR, MINOR = "LibInternalCooldowns-1.1", 10016
+local MAJOR, MINOR = "LibInternalCooldowns-1.1", 10017
 
 local lib, oldminor = LibStub:NewLibrary(MAJOR, MINOR)
 if not lib then return end
@@ -146,7 +147,7 @@ function lib:COMBAT_LOG_EVENT_UNFILTERED(_, timestamp, event, sourceGUID, source
 				local id = mapped[i]
 				local slot = eq[id]
 				-- slots 1 (head) and 10 (hands) carry engineering tinkers; skip them for shared procs
-				if slot and slot ~= 1 and slot ~= 10 then
+				if slot and (isSet or (slot ~= 1 and slot ~= 10)) then
 					self:SetCooldownFor(id, spellID, "ITEM", isSet)
 				end
 			end

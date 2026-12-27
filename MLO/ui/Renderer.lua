@@ -13,13 +13,14 @@ local PAD, GAP, HALF_GAP, EXPAND_PAD = 18, 10, 16, 8
 local MEDIA = "Interface\\AddOns\\MLO\\media\\"
 local STAR_ICON = MEDIA .. "icon-star"
 local STAR_FILL = MEDIA .. "icon-star-fill"
-local pane, child, container, header, tabBar
+local pane, child, container, header, tabBar, nestedTabBar, parentDesc
+local parentDescText = ""
 local active = {}       -- { widget, entry }
 local hiddenState = {}  -- entry -> hidden at render
 local current           -- adapter being shown
 local token = 0
 local renderWidth = 0   -- content width the rows were built with
-local activeTabId = {}  -- adapter.id -> tab id (UI state only)
+local activeTabId = {}  -- adapter.id -> tab id, or "parent/nested" (UI state only)
 local reloadBaseline = {} -- setting id -> value when first changed this session
 local reloadPending = {}  -- setting id -> true while differs from baseline
 local expandBgs = {}    -- pooled sidebar-colored expand backgrounds
@@ -54,19 +55,70 @@ local function EvalSettingsList(settings, adapter)
 	return settings or {}
 end
 
+local function FindTab(tabs, id)
+	if type(tabs) ~= "table" or id == nil then return nil end
+	for _, t in ipairs(tabs) do
+		if t.id == id then return t end
+	end
+	return nil
+end
+
+local function SplitTabId(stored)
+	if type(stored) ~= "string" or stored == "" then return nil, nil end
+	local parentId, nestedId = stored:match("^([^/]+)/(.+)$")
+	if parentId then return parentId, nestedId end
+	return stored, nil
+end
+
+local function ParentDesc(parent)
+	local desc = parent and parent.desc
+	if type(desc) == "string" then return desc end
+	return ""
+end
+
+-- Old ICD tab ids were saved alone. Map them onto Internal cds.
+local function MapLegacyTab(adapter, stored)
+	if not adapter or adapter.id ~= "icdtracker" or type(stored) ~= "string" then return stored end
+	if stored:find("/", 1, true) then return stored end
+	local legacy = {
+		main = true, icons = true, layout = true, glow = true, fonts = true, trinkets = true,
+	}
+	if legacy[stored] then return "internal/" .. stored end
+	return stored
+end
+
 local function ResolveSettings(adapter)
 	local tabs = adapter.settingsTabs
 	if type(tabs) == "table" and #tabs > 0 then
 		local key = AdapterKey(adapter)
-		local want = activeTabId[key]
-		local chosen = tabs[1]
-		for _, t in ipairs(tabs) do
-			if t.id == want then chosen = t; break end
+		local want = MapLegacyTab(adapter, activeTabId[key])
+		local parentId, nestedId = SplitTabId(want)
+		local chosen = FindTab(tabs, parentId)
+		if not chosen then
+			-- Saved id may be a nested tab from before the parent row existed.
+			for _, t in ipairs(tabs) do
+				if type(t.tabs) == "table" and FindTab(t.tabs, parentId) then
+					chosen = t
+					nestedId = parentId
+					break
+				end
+			end
+		end
+		if not chosen then chosen = tabs[1] end
+		local nestedTabs, nestedChosen
+		if chosen and type(chosen.tabs) == "table" and #chosen.tabs > 0 then
+			nestedTabs = chosen.tabs
+			nestedChosen = FindTab(nestedTabs, nestedId) or nestedTabs[1]
+			if chosen.id and nestedChosen and nestedChosen.id then
+				activeTabId[key] = tostring(chosen.id) .. "/" .. tostring(nestedChosen.id)
+			end
+			local settings = EvalSettingsList(nestedChosen and nestedChosen.settings, adapter)
+			return settings, tabs, chosen and chosen.id, nestedTabs, nestedChosen and nestedChosen.id, ParentDesc(chosen)
 		end
 		if chosen and chosen.id then activeTabId[key] = chosen.id end
-		return EvalSettingsList(chosen and chosen.settings, adapter), tabs, chosen and chosen.id
+		return EvalSettingsList(chosen and chosen.settings, adapter), tabs, chosen and chosen.id, nil, nil
 	end
-	return EvalSettingsList(adapter.settings, adapter), nil, nil
+	return EvalSettingsList(adapter.settings, adapter), nil, nil, nil, nil
 end
 
 function R.GetActiveTabId(adapter)
@@ -77,13 +129,16 @@ end
 
 function R.SetActiveTabId(adapterOrId, tabId)
 	local key
+	local adapter
 	if type(adapterOrId) == "table" then
+		adapter = adapterOrId
 		key = AdapterKey(adapterOrId)
 	else
 		key = tostring(adapterOrId or "")
+		adapter = { id = key }
 	end
 	if key ~= "" and key ~= "?" then
-		activeTabId[key] = tabId
+		activeTabId[key] = MapLegacyTab(adapter, tabId) or tabId
 	end
 end
 
@@ -257,9 +312,32 @@ function R.Init(parentPane)
 	tabBar:Hide()
 	tabBar.onSelect = function(id)
 		if not current then return end
-		activeTabId[AdapterKey(current)] = id
+		local parent = FindTab(current.settingsTabs, id)
+		local stored = id
+		if parent and type(parent.tabs) == "table" and parent.tabs[1] and parent.tabs[1].id then
+			stored = tostring(id) .. "/" .. tostring(parent.tabs[1].id)
+		end
+		activeTabId[AdapterKey(current)] = stored
 		if ns.db and ns.db.global and ns.db.global.window then
-			ns.db.global.window.lastTab = id
+			ns.db.global.window.lastTab = stored
+			ns.db.global.window.lastPage = current.id
+		end
+		R.Render(current, false)
+	end
+	parentDesc = T.Text(child, 12, C.dim)
+	parentDesc:SetWordWrap(true)
+	parentDesc:SetJustifyH("LEFT")
+	parentDesc:Hide()
+	nestedTabBar = W.CreateTabBar(child)
+	nestedTabBar:Hide()
+	nestedTabBar.onSelect = function(id)
+		if not current then return end
+		local parentId = SplitTabId(activeTabId[AdapterKey(current)])
+		local stored = id
+		if parentId then stored = tostring(parentId) .. "/" .. tostring(id) end
+		activeTabId[AdapterKey(current)] = stored
+		if ns.db and ns.db.global and ns.db.global.window then
+			ns.db.global.window.lastTab = stored
 			ns.db.global.window.lastPage = current.id
 		end
 		R.Render(current, false)
@@ -271,6 +349,23 @@ end
 
 local function ContentWidth()
 	return max((pane.scroll:GetWidth() or 500) - PAD * 2, 200)
+end
+
+local function NestedPad()
+	if nestedTabBar and nestedTabBar.IsShown and nestedTabBar:IsShown() then
+		return 6
+	end
+	return 0
+end
+
+function R.ScrollBy(delta)
+	if not pane or not pane.bar then return end
+	local bar = pane.bar
+	local lo, hi = bar:GetMinMaxValues()
+	if (hi or 0) <= (lo or 0) then return end
+	local v = (bar:GetValue() or 0) - (tonumber(delta) or 0) * 40
+	if v < lo then v = lo elseif v > hi then v = hi end
+	bar:SetValue(v)
 end
 
 local function FullChildWidth()
@@ -423,6 +518,8 @@ end
 function R.Layout()
 	if not current then return end
 	local width = ContentWidth()
+	local nestedPad = NestedPad()
+	local pageW = max(width - nestedPad, 80)
 	local fullW = FullChildWidth()
 	local alertH = AlertHeight(width)
 	header.title:ClearAllPoints()
@@ -489,15 +586,54 @@ function R.Layout()
 	if tabBar:IsShown() then
 		tabBar:ClearAllPoints()
 		tabBar:SetPoint("TOPLEFT", header.line, "BOTTOMLEFT", 0, -8)
-		tabH = 28 + 8
+		tabH = (tabBar:GetHeight() or 28) + 8
+	end
+	local descH = 0
+	if parentDesc and parentDescText ~= "" then
+		parentDesc:ClearAllPoints()
+		parentDesc:SetWidth(width)
+		parentDesc:SetText(parentDescText)
+		if tabBar:IsShown() then
+			parentDesc:SetPoint("TOPLEFT", tabBar, "BOTTOMLEFT", 0, -6)
+		else
+			parentDesc:SetPoint("TOPLEFT", header.line, "BOTTOMLEFT", 0, -8)
+		end
+		parentDesc:Show()
+		descH = (parentDesc:GetHeight() or 14) + 6
+		if nestedTabBar and nestedTabBar:IsShown() then
+			descH = descH + 10
+		end
+		tabH = tabH + descH
+	elseif parentDesc then
+		parentDesc:Hide()
+	end
+	if nestedTabBar and nestedTabBar:IsShown() then
+		nestedTabBar:ClearAllPoints()
+		if parentDesc and parentDesc:IsShown() then
+			nestedTabBar:SetPoint("TOPLEFT", parentDesc, "BOTTOMLEFT", 0, -18)
+		elseif tabBar:IsShown() then
+			nestedTabBar:SetPoint("TOPLEFT", tabBar, "BOTTOMLEFT", 0, -8)
+		else
+			nestedTabBar:SetPoint("TOPLEFT", header.line, "BOTTOMLEFT", 0, -8)
+		end
+		tabH = tabH + (nestedTabBar:GetHeight() or 28) + 8
+	end
+	-- Extra space between a bordered tab row and the settings under it.
+	local tabGap = 10
+	if nestedTabBar and nestedTabBar:IsShown() then
+		tabGap = 16
+	elseif tabBar:IsShown() and tabBar.style ~= "menu" then
+		tabGap = 16
 	end
 	container:ClearAllPoints()
-	if tabBar:IsShown() then
-		container:SetPoint("TOPLEFT", tabBar, "BOTTOMLEFT", 0, -10)
+	if nestedTabBar and nestedTabBar:IsShown() then
+		container:SetPoint("TOPLEFT", nestedTabBar, "BOTTOMLEFT", nestedPad, -tabGap)
+	elseif tabBar:IsShown() then
+		container:SetPoint("TOPLEFT", tabBar, "BOTTOMLEFT", 0, -tabGap)
 	else
 		container:SetPoint("TOPLEFT", header.line, "BOTTOMLEFT", 0, -14)
 	end
-	container:SetWidth(width)
+	container:SetWidth(pageW)
 
 	local y, rowH, col = 0, 0, 0
 	local rowBottom = 0
@@ -506,7 +642,7 @@ function R.Layout()
 	local function RowMetrics(e)
 		local indent = tonumber(e.indent) or 0
 		if indent < 0 then indent = 0 end
-		local inner = max(width - indent, 80)
+		local inner = max(pageW - indent, 80)
 		local innerHalf = (inner - HALF_GAP) / 2
 		return indent, innerHalf
 	end
@@ -574,7 +710,13 @@ function R.Layout()
 			end
 		end
 	end
-	local belowLine = (tabBar:IsShown() and (tabH + 10) or 14)
+	local belowGap = 14
+	if nestedTabBar and nestedTabBar:IsShown() then
+		belowGap = 16
+	elseif tabBar:IsShown() then
+		belowGap = (tabBar.style ~= "menu") and 16 or 10
+	end
+	local belowLine = ((tabBar:IsShown() or (nestedTabBar and nestedTabBar:IsShown())) and (tabH + belowGap) or 14)
 	pane:SetContentHeight(PAD + titleH + dh + 10 + 1 + belowLine + y + PAD)
 	-- child width is final after SetContentHeight/Update
 	local childW = max(child:GetWidth() or fullW, fullW)
@@ -649,17 +791,37 @@ function R.Render(adapter, keepScroll)
 	R.UpdateHeader()
 	local width = ContentWidth()
 	renderWidth = width
-	local settings, tabs, tabId = ResolveSettings(adapter)
+	local settings, tabs, tabId, nestedTabs, nestedId, descText = ResolveSettings(adapter)
+	if nestedTabs then
+		width = max(width - 6, 80)
+	end
+	parentDescText = descText or ""
 	if tabs then
 		-- rebuild tab bar without recursive onSelect during SetTabs
 		local prev = tabBar.onSelect
 		tabBar.onSelect = nil
+		if tabBar.SetStyle then
+			tabBar:SetStyle(nestedTabs and "menu" or "tabs")
+		end
 		tabBar:SetTabs(tabs, tabId)
 		tabBar.onSelect = prev
 		tabBar:Show()
 	else
 		tabBar:HideTabs()
 		tabBar:Hide()
+	end
+	if nestedTabBar then
+		if nestedTabs then
+			local prevNested = nestedTabBar.onSelect
+			nestedTabBar.onSelect = nil
+			if nestedTabBar.SetStyle then nestedTabBar:SetStyle("tabs") end
+			nestedTabBar:SetTabs(nestedTabs, nestedId)
+			nestedTabBar.onSelect = prevNested
+			nestedTabBar:Show()
+		else
+			nestedTabBar:HideTabs()
+			nestedTabBar:Hide()
+		end
 	end
 	for _, e in ipairs(settings) do
 		if type(e) == "table" then
@@ -806,6 +968,11 @@ function R.OnValueSet(entry, adapter, prev)
 	R.RefreshStates()
 end
 
+function R.OnProfileNeedsReload()
+	reloadPending.profile = true
+	SyncReloadBanner()
+end
+
 -- Feature enable/disable: same baseline/revert rules as requiresReload settings.
 function R.OnPluginEnabledSet(pluginId, prev, cur)
 	if type(pluginId) ~= "string" or pluginId == "" then return end
@@ -835,6 +1002,9 @@ end
 function R.Clear()
 	ReleaseAll()
 	if tabBar then tabBar:HideTabs(); tabBar:Hide() end
+	if nestedTabBar then nestedTabBar:HideTabs(); nestedTabBar:Hide() end
+	if parentDesc then parentDesc:Hide() end
+	parentDescText = ""
 	current = nil
 	token = token + 1
 end

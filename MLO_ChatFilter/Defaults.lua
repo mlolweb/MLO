@@ -9,14 +9,16 @@ ns.ChatFilter = CF
 
 local lower, gsub, floor = string.lower, string.gsub, math.floor
 
-CF.DEFAULT_TEXT = "LOD+boost, warmane+trade, is+recruiting, guild+latina"
+CF.OLD_DEFAULT_TEXT = "LOD+boost, warmane+trade, is+recruiting, guild+latina"
+CF.DEFAULT_TEXT = "LOD+boost, warmane+trade, is+recruiting, guild+latina, WTS+BOOSTING, WTB+GREEN, BANE+BOOST"
+CF.TEXT_DEFAULTS_VERSION = 1
 CF.DEFAULT_WINDOW = 5
 CF.MAX_WINDOW = 30
 CF.MAX_CHANNELS = 12
 CF.LOG_SIZE = 50
 
 -- Bump when shipped button filters change. Matching saved buttons (by name) are updated once.
-CF.FILTER_DEFAULTS_VERSION = 2
+CF.FILTER_DEFAULTS_VERSION = 3
 
 -- Numbered forms are whole-word so "Flowers 10g" or "healers 10 man" are not hidden by "rs 10".
 CF.DEFAULT_FILTERS = {
@@ -25,8 +27,8 @@ CF.DEFAULT_FILTERS = {
 	["rs"] = "=rs10, =rs25, =rs 10, =rs 25, =rs(10), =rs(25), =rs (10), =rs (25), =rs-10, =rs-25",
 	["toc"] = "=toc10, =toc25, =togc10, =togc25, =toc 10, =toc 25, =togc 10, =togc 25, =toc(10), =toc(25), =togc(10), =togc(25), =toc (10), =toc (25), =togc (10), =togc (25)",
 	["voa"] = "=voa10, =voa25, =voa 10, =voa 25, =voa(10), =voa(25), =voa (10), =voa (25), =voa-10, =voa-25, =woa10, =woa25, =woa 10, =woa 25, =woa(10), =woa(25), =woa (10), =woa (25), =woa-10, =woa-25",
-	["guild"] = "guild+latina, guild+dkp, guilde+discord, guild+apply+discord,gildia+discord, pve+guild+RUS, pve+guild",
-	["chartrade"] = "WTB + warrior|paladin|hunter|rogue|priest|death knight|shaman|mage|warlock|druid|war|warr|pally|hunt|rog|priest|dk|shammy|mage|lock,, WTS + warrior|paladin|hunter|rogue|priest|death knight|shaman|mage|warlock|druid|war|warr|pally|hunt|rog|priest|dk|shammy|mage|lock,, WTB|WTS + BIS",
+	["guild"] = "guild+latina, guild+dkp, guilde+discord, guild+apply+discord,gildia+discord, pve+guild+RUS, pve+guild, Berserk+recruiting, build+legends, heroic+incentives, BwWWRmz2hX",
+	["chartrade"] = "WTB + warrior|paladin|hunter|rogue|priest|death knight|shaman|mage|warlock|druid|war|warr|pally|hunt|rog|priest|dk|shammy|mage|lock,, WTS + warrior|paladin|hunter|rogue|priest|death knight|shaman|mage|warlock|druid|war|warr|pally|hunt|rog|priest|dk|shammy|mage|lock,, WTB|WTS + BIS, Wts+Fwar, Penum+Gloren",
 }
 
 -- Defaults shipped before ChatFilterX 2.1.0 (upgrade only when text matches exactly).
@@ -129,6 +131,29 @@ function CF.SyncDefaultButtonFilters(db)
 		end
 	end
 	db.filterDefaultsVersion = CF.FILTER_DEFAULTS_VERSION
+end
+
+-- Once per TEXT_DEFAULTS_VERSION: refresh the shipped global list when it is still the old default,
+-- otherwise append any new shipped rules that are not already present.
+function CF.SyncDefaultGlobalText(db)
+	if type(db) ~= "table" then return end
+	local ver = tonumber(db.textDefaultsVersion) or 0
+	if ver >= CF.TEXT_DEFAULTS_VERSION then return end
+	local text = db.text
+	if type(text) ~= "string" or text == "" or text == CF.OLD_DEFAULT_TEXT then
+		db.text = CF.DEFAULT_TEXT
+	else
+		local extra = { "WTS+BOOSTING", "WTB+GREEN", "BANE+BOOST" }
+		local i
+		for i = 1, #extra do
+			local rule = extra[i]
+			if not string.find(text, rule, 1, true) then
+				text = text .. ", " .. rule
+			end
+		end
+		db.text = text
+	end
+	db.textDefaultsVersion = CF.TEXT_DEFAULTS_VERSION
 end
 
 -- Language filter channel keys (party/raid/guild are never filtered).
@@ -261,6 +286,7 @@ function CF.MigrateFromChatFilterX(P)
 
 	SeedChannels(db)
 	CF.SyncDefaultButtonFilters(db)
+	CF.SyncDefaultGlobalText(db)
 	db.importedFromCfx = true
 	db.globalScope = ValidScope(db.globalScope)
 	db.throttleWindow = ClampWindow(db.throttleWindow)

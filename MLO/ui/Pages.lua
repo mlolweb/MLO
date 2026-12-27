@@ -145,11 +145,11 @@ end
 Pages.Profiles = adapter({
 	id = "__profiles",
 	name = "Profiles",
-	desc = "Profiles are shared by all characters on this account. Each character picks which profile it uses.",
+	desc = "Profiles are shared by all characters on this account. Each character picks which profile it uses. Changing, copying, or resetting a profile needs a UI reload.",
 	version = "",
 	settings = {
 		{ type = "description", label = function() return "Character: |cffffffff" .. ns.DB.CharKey() .. "|r" end },
-		{ type = "select", label = "Active profile", desc = "Profile used by this character.",
+		{ type = "select", label = "Active profile", desc = "Profile used by this character. Reload the UI after switching.",
 			values = function()
 				local t = {}
 				for _, name in ipairs(ns.DB.GetProfiles()) do t[name] = name end
@@ -157,7 +157,7 @@ Pages.Profiles = adapter({
 			end,
 			get = function() return ns.DB.CurrentProfile() end,
 			set = function(_, v) if v and v ~= ns.DB.CurrentProfile() then ns.DB.SetProfile(v) end end },
-		{ type = "input", label = "New profile", desc = "Type a name and press Enter. The new profile starts with default settings and becomes active.",
+		{ type = "input", label = "New profile", desc = "Type a name and press Enter. The new profile starts with default settings and becomes active. Reload the UI after creating it.",
 			maxLetters = 48,
 			get = function() return "" end,
 			set = function(_, v)
@@ -165,7 +165,7 @@ Pages.Profiles = adapter({
 				if v ~= "" then ns.DB.SetProfile(v); MLO:Print("Profile '" .. v .. "' is now active.") end
 			end },
 		{ type = "header", label = "Manage" },
-		{ type = "select", label = "Copy from", desc = "Copy all settings from another profile into the active one.", placeholder = "Choose a profile...",
+		{ type = "select", label = "Copy from", desc = "Copy all settings from another profile into the active one. Reload the UI afterwards.", placeholder = "Choose a profile...",
 			values = others,
 			disabled = function() return next(others()) == nil end,
 			get = function() return nil end,
@@ -187,7 +187,7 @@ Pages.Profiles = adapter({
 					MLO:Print("Deleted profile '" .. v .. "'.")
 				end)
 			end },
-		{ type = "execute", label = "Reset profile", desc = "Reset the active profile to defaults, including every feature's settings.",
+		{ type = "execute", label = "Reset profile", desc = "Reset the active profile to defaults, including every feature's settings. Reload the UI afterwards.",
 			confirm = function() return "Reset the profile '" .. ns.DB.CurrentProfile() .. "' to defaults?" end,
 			func = function() ns.DB.ResetProfile(); MLO:Print("Profile reset.") end },
 	},

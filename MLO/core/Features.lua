@@ -34,12 +34,12 @@ local catalog = {
 	{
 		id = "icdtracker",
 		addon = "MLO_ICDTracker",
-		name = "ICD Tracker",
+		name = "Cooldowns",
 		category = "Combat",
-		desc = "Track internal cooldowns on gear, with optional floating trinket and enchant icons.",
+		desc = "Show internal cooldowns on gear and floating slot icons, and cooldown text on action bars, gear, and buffs.",
 		icon = "Interface\\Icons\\INV_Misc_PocketWatch_01",
 		defaultEnabled = false,
-		conflicts = { "TrinketCDs" },
+		conflicts = { "TrinketCDs", "OmniCC", "OmniCC_Config" },
 	},
 	{
 		id = "fasterkeypress",

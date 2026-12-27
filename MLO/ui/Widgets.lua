@@ -753,10 +753,13 @@ Types.execute = {
 Types.header = {
 	create = function(parent)
 		local f = CreateFrame("Frame", nil, parent)
-		f:SetHeight(22)
-		f.label = T.Text(f, 13, C.text)
+		f:SetHeight(24)
+		f.bg = T.Tex(f, "BACKGROUND", C.header)
+		f.bg:SetAllPoints()
+		f.label = T.Text(f, 14, C.text)
 		f.label:SetWordWrap(false)
-		f.label:SetPoint("BOTTOMLEFT", 0, 6)
+		f.label:SetJustifyH("CENTER")
+		f.label:SetPoint("CENTER", f, "CENTER", 0, 0)
 		f.line = T.Tex(f, "ARTWORK")
 		f.line:SetHeight(1)
 		f.line:SetPoint("BOTTOMLEFT", 0, 0)
@@ -767,6 +770,7 @@ Types.header = {
 	setup = function(f, width)
 		f:SetWidth(width)
 		f.label:SetWidth(width)
+		f.label:SetJustifyH("CENTER")
 		f.label:SetText(Label(f.entry, f.adapter))
 	end,
 	refresh = function() end,
@@ -952,72 +956,205 @@ Types.custom = {
 ---------------------------------------------------------------------------
 -- Tab bar (in-page settings tabs)
 ---------------------------------------------------------------------------
+local TAB_RADIUS = 3
+local TAB_BORDER = { 42 / 255, 42 / 255, 42 / 255, 1 }
+local TAB_IDLE = { 34 / 255, 34 / 255, 34 / 255, 1 }
+local TAB_HOVER = { 40 / 255, 40 / 255, 40 / 255, 1 }
+local TAB_ACTIVE = { 48 / 255, 48 / 255, 48 / 255, 1 }
+
+local function AnchorTabEdges(t, menu)
+	if not t then return end
+	if t.edgeTop then
+		t.edgeTop:ClearAllPoints()
+		if menu then
+			t.edgeTop:SetPoint("TOPLEFT")
+			t.edgeTop:SetPoint("TOPRIGHT")
+		else
+			t.edgeTop:SetPoint("TOPLEFT", TAB_RADIUS, 0)
+			t.edgeTop:SetPoint("TOPRIGHT", -TAB_RADIUS, 0)
+		end
+	end
+	if t.edgeLeft then
+		t.edgeLeft:ClearAllPoints()
+		if menu then
+			t.edgeLeft:SetPoint("TOPLEFT")
+			t.edgeLeft:SetPoint("BOTTOMLEFT")
+		else
+			t.edgeLeft:SetPoint("TOPLEFT", 0, -TAB_RADIUS)
+			t.edgeLeft:SetPoint("BOTTOMLEFT")
+		end
+	end
+	if t.edgeRight then
+		t.edgeRight:ClearAllPoints()
+		if menu then
+			t.edgeRight:SetPoint("TOPRIGHT")
+			t.edgeRight:SetPoint("BOTTOMRIGHT")
+		else
+			t.edgeRight:SetPoint("TOPRIGHT", 0, -TAB_RADIUS)
+			t.edgeRight:SetPoint("BOTTOMRIGHT")
+		end
+	end
+end
+
+local function PaintTab(bar, t, on)
+	if not t then return end
+	local menu = bar.style == "menu"
+	if t.SetBackdrop then
+		t:SetBackdrop(nil)
+	end
+	AnchorTabEdges(t, menu)
+	if t.bg then t.bg:Show() end
+	if t.edgeTop then t.edgeTop:Show() end
+	if t.edgeLeft then t.edgeLeft:Show() end
+	if t.edgeRight then t.edgeRight:Show() end
+	if t.edgeBottom then
+		if menu then t.edgeBottom:Show() else t.edgeBottom:Hide() end
+	end
+	if t.cornerTL then
+		if menu then t.cornerTL:Hide() else t.cornerTL:Show() end
+	end
+	if t.cornerTR then
+		if menu then t.cornerTR:Hide() else t.cornerTR:Show() end
+	end
+	if menu then
+		if on then
+			if t.bg then t.bg:SetVertexColor(TAB_ACTIVE[1], TAB_ACTIVE[2], TAB_ACTIVE[3], 1) end
+			if t.edgeTop then t.edgeTop:SetVertexColor(0.42, 0.42, 0.44, 1) end
+			if t.edgeLeft then t.edgeLeft:SetVertexColor(0.42, 0.42, 0.44, 1) end
+			if t.edgeRight then t.edgeRight:SetVertexColor(0.12, 0.12, 0.13, 1) end
+			if t.edgeBottom then t.edgeBottom:SetVertexColor(0.12, 0.12, 0.13, 1) end
+			t.label:SetTextColor(1, 1, 1, 1)
+		else
+			local bg = t.hover and TAB_HOVER or TAB_IDLE
+			if t.bg then t.bg:SetVertexColor(bg[1], bg[2], bg[3], 1) end
+			if t.edgeTop then t.edgeTop:SetVertexColor(TAB_BORDER[1], TAB_BORDER[2], TAB_BORDER[3], 1) end
+			if t.edgeLeft then t.edgeLeft:SetVertexColor(TAB_BORDER[1], TAB_BORDER[2], TAB_BORDER[3], 1) end
+			if t.edgeRight then t.edgeRight:SetVertexColor(TAB_BORDER[1], TAB_BORDER[2], TAB_BORDER[3], 1) end
+			if t.edgeBottom then t.edgeBottom:SetVertexColor(TAB_BORDER[1], TAB_BORDER[2], TAB_BORDER[3], 1) end
+			t.label:SetTextColor(unpack(t.hover and C.text or C.dim))
+		end
+	else
+		if on then
+			if t.bg then t.bg:SetVertexColor(TAB_ACTIVE[1], TAB_ACTIVE[2], TAB_ACTIVE[3], 1) end
+			t.label:SetTextColor(1, 1, 1, 1)
+		else
+			local bg = t.hover and TAB_HOVER or TAB_IDLE
+			if t.bg then t.bg:SetVertexColor(bg[1], bg[2], bg[3], 1) end
+			t.label:SetTextColor(unpack(C.text))
+		end
+		if t.edgeTop then t.edgeTop:SetVertexColor(TAB_BORDER[1], TAB_BORDER[2], TAB_BORDER[3], 1) end
+		if t.edgeLeft then t.edgeLeft:SetVertexColor(TAB_BORDER[1], TAB_BORDER[2], TAB_BORDER[3], 1) end
+		if t.edgeRight then t.edgeRight:SetVertexColor(TAB_BORDER[1], TAB_BORDER[2], TAB_BORDER[3], 1) end
+		if t.cornerTL then t.cornerTL:SetVertexColor(TAB_BORDER[1], TAB_BORDER[2], TAB_BORDER[3], 1) end
+		if t.cornerTR then t.cornerTR:SetVertexColor(TAB_BORDER[1], TAB_BORDER[2], TAB_BORDER[3], 1) end
+	end
+	if t.uline then t.uline:Hide() end
+end
+
 function W.CreateTabBar(parent)
 	local bar = CreateFrame("Frame", nil, parent)
-	bar:SetHeight(28)
+	bar:SetHeight(26)
 	bar.tabs = {}
 	bar.activeId = nil
 	bar.onSelect = nil
+	bar.style = "tabs"
 
 	local function Select(id)
 		if bar.activeId == id then return end
 		bar.activeId = id
 		for _, t in ipairs(bar.tabs) do
-			local on = t.id == id
-			t.label:SetTextColor(unpack(on and C.text or C.dim))
-			if on then t.uline:Show() else t.uline:Hide() end
+			PaintTab(bar, t, t.id == id)
 		end
 		if bar.onSelect then bar.onSelect(id) end
 	end
 	bar.Select = Select
 
+	function bar:SetStyle(style)
+		self.style = (style == "menu") and "menu" or "tabs"
+		self:SetHeight(26)
+	end
+
+	local function EnsureTab(bar, index)
+		local t = bar.tabs[index]
+		if t then return t end
+		t = CreateFrame("Button", nil, bar)
+		t:SetHeight(26)
+		t.bg = T.Tex(t, "BACKGROUND")
+		t.bg:SetAllPoints()
+		t.edgeTop = T.Tex(t, "BORDER")
+		t.edgeTop:SetHeight(1)
+		t.edgeTop:SetPoint("TOPLEFT")
+		t.edgeTop:SetPoint("TOPRIGHT")
+		t.edgeBottom = T.Tex(t, "BORDER")
+		t.edgeBottom:SetHeight(1)
+		t.edgeBottom:SetPoint("BOTTOMLEFT")
+		t.edgeBottom:SetPoint("BOTTOMRIGHT")
+		t.edgeLeft = T.Tex(t, "BORDER")
+		t.edgeLeft:SetWidth(1)
+		t.edgeLeft:SetPoint("TOPLEFT")
+		t.edgeLeft:SetPoint("BOTTOMLEFT")
+		t.edgeRight = T.Tex(t, "BORDER")
+		t.edgeRight:SetWidth(1)
+		t.edgeRight:SetPoint("TOPRIGHT")
+		t.edgeRight:SetPoint("BOTTOMRIGHT")
+		t.cornerTL = T.Tex(t, "BORDER")
+		t.cornerTL:SetWidth(1)
+		t.cornerTL:SetHeight(1)
+		t.cornerTL:SetPoint("TOPLEFT", 1, -1)
+		t.cornerTL:Hide()
+		t.cornerTR = T.Tex(t, "BORDER")
+		t.cornerTR:SetWidth(1)
+		t.cornerTR:SetHeight(1)
+		t.cornerTR:SetPoint("TOPRIGHT", -1, -1)
+		t.cornerTR:Hide()
+		t.label = T.Text(t, 12, C.dim)
+		t.label:SetWordWrap(false)
+		t.uline = T.Tex(t, "ARTWORK")
+		t.uline:SetHeight(2)
+		t.uline:Hide()
+		t:SetScript("OnClick", function(self)
+			PlaySound("igMainMenuOptionCheckBoxOn")
+			Select(self.id)
+		end)
+		t:SetScript("OnEnter", function(self)
+			self.hover = true
+			PaintTab(bar, self, self.id == bar.activeId)
+		end)
+		t:SetScript("OnLeave", function(self)
+			self.hover = nil
+			PaintTab(bar, self, self.id == bar.activeId)
+		end)
+		bar.tabs[index] = t
+		return t
+	end
+
 	function bar:SetTabs(list, activeId)
 		for _, t in ipairs(self.tabs) do t:Hide() end
+		local menu = self.style == "menu"
 		local x = 0
-		local padL, extra, gap = 8, 16, 4
+		local padL, extra, gap = menu and 10 or 12, menu and 18 or 20, menu and 6 or 4
 		local labels = {}
 		local total = 0
+		local tabH = menu and 24 or 24
+		self:SetHeight(menu and 26 or 26)
 		for i, info in ipairs(list or {}) do
-			local t = self.tabs[i]
-			if not t then
-				t = CreateFrame("Button", nil, self)
-				t:SetHeight(26)
-				t.label = T.Text(t, 12, C.dim)
-				t.label:SetWordWrap(false)
-				t.uline = T.Tex(t, "ARTWORK")
-				t.uline:SetHeight(2)
-				t.uline:Hide()
-				T.OnAccent(t, function(self, r, g, b) self.uline:SetVertexColor(r, g, b, 1) end)
-				t:SetScript("OnClick", function(self)
-					PlaySound("igMainMenuOptionCheckBoxOn")
-					Select(self.id)
-				end)
-				t:SetScript("OnEnter", function(self)
-					if self.id ~= bar.activeId then self.label:SetTextColor(1, 1, 1) end
-				end)
-				t:SetScript("OnLeave", function(self)
-					if self.id ~= bar.activeId then self.label:SetTextColor(unpack(C.dim)) end
-				end)
-				self.tabs[i] = t
-			end
+			local t = EnsureTab(self, i)
+			t:SetHeight(tabH)
 			labels[i] = tostring(info.label or info.id)
 			t.label:SetText(labels[i])
 			total = total + max((t.label:GetStringWidth() or 40) + extra, 36)
 			if i > 1 then total = total + gap end
 		end
-		local parent = self:GetParent()
-		local avail = parent and parent.GetWidth and parent:GetWidth() or 0
+		local host = self:GetParent()
+		local avail = host and host.GetWidth and host:GetWidth() or 0
 		if avail > 40 and total > (avail - 18) then
-			padL, extra, gap = 4, 10, 2
+			padL, extra, gap = menu and 6 or 8, menu and 12 or 14, 3
 		end
 		for i, info in ipairs(list or {}) do
 			local t = self.tabs[i]
 			t.id = info.id
 			t.label:ClearAllPoints()
-			t.label:SetPoint("LEFT", padL, 1)
-			t.uline:ClearAllPoints()
-			t.uline:SetPoint("BOTTOMLEFT", padL - 4, 0)
-			t.uline:SetPoint("BOTTOMRIGHT", -(padL - 4), 0)
+			t.label:SetPoint("CENTER", 0, 0)
 			local tw = (t.label:GetStringWidth() or 40) + extra
 			t:SetWidth(max(tw, 36))
 			t:ClearAllPoints()
@@ -1029,7 +1166,13 @@ function W.CreateTabBar(parent)
 		local pick = activeId
 		if not pick and list and list[1] then pick = list[1].id end
 		self.activeId = nil
-		if pick then Select(pick) end
+		if pick then
+			Select(pick)
+		else
+			for _, t in ipairs(self.tabs) do
+				if t:IsShown() then PaintTab(self, t, false) end
+			end
+		end
 	end
 
 	function bar:GetActive() return self.activeId end
@@ -1093,6 +1236,45 @@ function W.Measure(f)
 	local def = Types[f.kind]
 	if def.measure then return def.measure(f) end
 	return f:GetHeight()
+end
+
+-- Inner lists keep the wheel until they cannot move further, then the feature page scrolls.
+function W.InnerWheel(bar, delta, step)
+	step = tonumber(step) or 1
+	delta = tonumber(delta) or 0
+	local function Pass()
+		if ns.Renderer and ns.Renderer.ScrollBy then
+			ns.Renderer.ScrollBy(delta)
+		end
+	end
+	if not bar or not bar.GetMinMaxValues then
+		Pass()
+		return
+	end
+	local lo, hi = bar:GetMinMaxValues()
+	lo = tonumber(lo) or 0
+	hi = tonumber(hi) or 0
+	local cur = (bar.GetValue and bar:GetValue()) or 0
+	if hi <= lo then
+		Pass()
+		return
+	end
+	local nextv = cur - delta * step
+	if nextv < lo then
+		if cur <= lo then Pass() end
+		bar:SetValue(lo)
+		return
+	end
+	if nextv > hi then
+		if cur >= hi then Pass() end
+		bar:SetValue(hi)
+		return
+	end
+	bar:SetValue(nextv)
+end
+
+if ns.Autocomplete and ns.Autocomplete.AttachAutocomplete then
+	W.AttachAutocomplete = ns.Autocomplete.AttachAutocomplete
 end
 
 ---------------------------------------------------------------------------

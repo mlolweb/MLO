@@ -489,13 +489,28 @@ local function Build()
 	scrollBar:SetValue(0)
 	scrollBar:SetValueStep(1)
 	scrollBar:SetScript("OnValueChanged", function() RefreshList() end)
+	scrollBar:EnableMouseWheel(true)
+	scrollBar:SetScript("OnMouseWheel", function(_, delta)
+		if ns.Widgets and ns.Widgets.InnerWheel then
+			ns.Widgets.InnerWheel(scrollBar, delta, 1)
+		else
+			local lo, hi = scrollBar:GetMinMaxValues()
+			local v = scrollBar:GetValue() - delta
+			if v < lo then v = lo elseif v > hi then v = hi end
+			scrollBar:SetValue(v)
+		end
+	end)
 
 	list:EnableMouseWheel(true)
 	list:SetScript("OnMouseWheel", function(_, delta)
-		local lo, hi = scrollBar:GetMinMaxValues()
-		local v = scrollBar:GetValue() - delta
-		if v < lo then v = lo elseif v > hi then v = hi end
-		scrollBar:SetValue(v)
+		if ns.Widgets and ns.Widgets.InnerWheel then
+			ns.Widgets.InnerWheel(scrollBar, delta, 1)
+		else
+			local lo, hi = scrollBar:GetMinMaxValues()
+			local v = scrollBar:GetValue() - delta
+			if v < lo then v = lo elseif v > hi then v = hi end
+			scrollBar:SetValue(v)
+		end
 	end)
 
 	root:Hide()

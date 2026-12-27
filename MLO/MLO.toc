@@ -2,7 +2,7 @@
 ## Title: MLO  |cff606060- by Sorcher@Icecrown|r
 ## Notes: Modular feature hub: plugins and their settings in one modern window.
 ## Author: Sorcher @ Icecrown
-## Version: 1.4
+## Version: 1.5
 ## SavedVariables: MLODB
 ## OptionalDeps: ElvUI
 ## X-Category: Utility
@@ -21,6 +21,8 @@ core\ChatGuard.lua
 core\VersionSync.lua
 
 ui\Theme.lua
+ui\SpellDB.lua
+ui\Autocomplete.lua
 ui\Widgets.lua
 ui\Renderer.lua
 ui\Pages.lua

@@ -839,6 +839,10 @@ local function EnsureIgnoreFrame()
 		ignoreScroll:SetVerticalScroll(v or 0)
 	end)
 	ignoreScroll:SetScript("OnMouseWheel", function(self, delta)
+		if ns.Widgets and ns.Widgets.InnerWheel then
+			ns.Widgets.InnerWheel(ignoreBar, delta, 40)
+			return
+		end
 		if not ignoreBar:IsShown() then return end
 		local lo, hi = ignoreBar:GetMinMaxValues()
 		local v = (ignoreBar:GetValue() or 0) - delta * 40
