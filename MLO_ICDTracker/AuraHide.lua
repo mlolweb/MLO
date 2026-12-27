@@ -19,29 +19,52 @@ local Hide = {}
 ICD.AuraHide = Hide
 
 local root, list, scrollBar, emptyText, statusText
-local spellEdit
+local spellEdit, acState
 local rows = {}
 local ROW_H, MAX_ROWS = 26, 7
 local ICON_SZ = 18
 local built = false
 local HINT = "Enter a buff or debuff name, or a spell id."
+local unknownTimer
 
 local function CT()
 	return ICD.CooldownText
 end
 
+local function CancelUnknownTimer()
+	if unknownTimer and unknownTimer.Cancel then unknownTimer:Cancel() end
+	unknownTimer = nil
+end
+
 local function SetStatus(msg, isError)
 	if not statusText then return end
+	CancelUnknownTimer()
 	if not msg or msg == "" then
+		statusText:Show()
 		statusText:SetText(HINT)
 		statusText:SetTextColor(unpack(C.dim))
 		return
 	end
+	statusText:Show()
 	statusText:SetText(msg)
 	if isError then
 		statusText:SetTextColor(unpack(C.danger))
 	else
 		statusText:SetTextColor(unpack(C.dim))
+	end
+end
+
+local function ShowUnknown(raw)
+	if not statusText then return end
+	CancelUnknownTimer()
+	statusText:Show()
+	statusText:SetText("Unknown spell: " .. tostring(raw or ""))
+	statusText:SetTextColor(unpack(C.danger))
+	if ns.Timers and ns.Timers.New then
+		unknownTimer = ns.Timers.New(Hide, 3, function()
+			unknownTimer = nil
+			SetStatus(nil, false)
+		end)
 	end
 end
 
@@ -106,12 +129,27 @@ local function MakeEdit(parent, width)
 	return e
 end
 
+local function SpellNameForHide(name, id)
+	id = tonumber(id)
+	if id and _G.GetSpellInfo then
+		local n = _G.GetSpellInfo(id)
+		if type(n) == "string" and n ~= "" then return n end
+	end
+	if type(name) ~= "string" then return "" end
+	return (name:gsub("%s*%([Rr]ank %d+%)%s*$", ""))
+end
+
 local function TryAdd()
 	local api = CT()
 	if not api or not spellEdit then return end
-	local ok, err = api.AddHide(spellEdit:GetText())
+	local raw = spellEdit:GetText() or ""
+	local ok, err = api.AddHide(raw)
 	if not ok then
-		SetStatus(err, true)
+		if type(err) == "string" and err:find("^Unknown spell:") then
+			ShowUnknown((raw:gsub("^%s+", ""):gsub("%s+$", "")))
+		else
+			SetStatus(err, true)
+		end
 		return
 	end
 	spellEdit:SetText("")
@@ -216,6 +254,35 @@ local function Build()
 	spellEdit:SetScript("OnEnterPressed", function()
 		TryAdd()
 	end)
+	local attach = (ns.Widgets and ns.Widgets.AttachAutocomplete)
+		or (ns.Autocomplete and ns.Autocomplete.AttachAutocomplete)
+	if attach then
+		local okAttach, stateOrErr = pcall(attach, spellEdit, {
+			distinct = true,
+			format = function(entry)
+				local db = ns.SpellDB
+				local name, id = "", nil
+				if type(entry) == "table" then
+					if db and entry[db.NAME] then
+						name = tostring(entry[db.NAME])
+					else
+						name = tostring(entry[2] or "")
+					end
+					if db and entry[db.ID] then
+						id = entry[db.ID]
+					else
+						id = entry[1]
+					end
+				end
+				return SpellNameForHide(name, id)
+			end,
+		})
+		if okAttach then
+			acState = stateOrErr
+		elseif ns.Util and ns.Util.ErrorHandler then
+			ns.Util.ErrorHandler(stateOrErr)
+		end
+	end
 
 	local addBtn = MakeButton(root, 64, "Add")
 	addBtn:SetPoint("LEFT", spellEdit, "RIGHT", 6, 0)
@@ -332,6 +399,8 @@ end
 
 function Hide.Unmount()
 	HideTip()
+	CancelUnknownTimer()
+	if acState and acState.panel then acState.panel:Hide() end
 	if spellEdit then spellEdit:ClearFocus() end
 	if not root then return end
 	root:Hide()

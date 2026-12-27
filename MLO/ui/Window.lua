@@ -1172,3 +1172,47 @@ MLO.RegisterMessage(listener, "MLO_SettingChanged", "OnSetting")
 MLO.RegisterMessage(listener, "MLO_PluginEnabled", "OnState")
 MLO.RegisterMessage(listener, "MLO_PluginDisabled", "OnState")
 MLO.RegisterMessage(listener, "MLO_ProfileChanged", "OnProfile")
+
+local function MouseOver(obj)
+	if not obj or not obj.IsMouseOver then return false end
+	local ok, over = pcall(obj.IsMouseOver, obj)
+	return ok and over and true or false
+end
+
+local function BelongsToMLO(obj)
+	local guard = 0
+	while obj and guard < 40 do
+		if obj == frame or obj.mloUI then return true end
+		local name = obj.GetName and obj:GetName()
+		if name == "MLOMainFrame" or (type(name) == "string" and name:find("^MLO") == 1) then
+			return true
+		end
+		obj = obj.GetParent and obj:GetParent()
+		guard = guard + 1
+	end
+	return false
+end
+
+function Win.ClearEditFocusIfClickOutside()
+	if type(GetCurrentKeyBoardFocus) ~= "function" then return end
+	local edit = GetCurrentKeyBoardFocus()
+	if not edit or not edit.ClearFocus or not edit.HasFocus then return end
+	if not edit:HasFocus() then return end
+	if not BelongsToMLO(edit) then return end
+	if MouseOver(edit) then return end
+	if ns.Autocomplete and ns.Autocomplete.MouseOverPanel and ns.Autocomplete.MouseOverPanel(edit) then
+		return
+	end
+	edit:ClearFocus()
+end
+
+local focusWatch = CreateFrame("Frame")
+local mouseWasDown = false
+focusWatch:SetScript("OnUpdate", function()
+	if type(IsMouseButtonDown) ~= "function" then return end
+	local down = IsMouseButtonDown("LeftButton") or IsMouseButtonDown("RightButton")
+	if down and not mouseWasDown then
+		Win.ClearEditFocusIfClickOutside()
+	end
+	mouseWasDown = down and true or false
+end)

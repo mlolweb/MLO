@@ -915,15 +915,62 @@ function CT.AddHide(raw)
 	if raw == "" then return false, "Enter a buff or debuff name." end
 	local id = tonumber(raw)
 	local name, rank, icon
-	if _G.GetSpellInfo then
-		if id then
-			name, rank, icon = _G.GetSpellInfo(id)
-		end
-		if not name then
-			name, rank, icon = _G.GetSpellInfo(raw)
+	local function SpellInfo(query)
+		if not query or not _G.GetSpellInfo then return nil end
+		local n, r, ic = _G.GetSpellInfo(query)
+		if type(n) == "string" and n ~= "" then return n, r, ic end
+		return nil
+	end
+	if id then
+		name, rank, icon = SpellInfo(id)
+	end
+	if not name then
+		name, rank, icon = SpellInfo(raw)
+	end
+	if not name then
+		local stripped = raw:gsub("%s*%([Rr]ank %d+%)%s*$", "")
+		if stripped ~= raw then
+			name, rank, icon = SpellInfo(stripped)
 		end
 	end
-	if not name then name = raw end
+	if not name and ns.SpellDB then
+		local db = ns.SpellDB
+		local entry
+		if id and db.getById then
+			entry = db.getById(id)
+		end
+		if not entry and db.search then
+			local hits = db.search(raw)
+			local want = lower(raw)
+			local i
+			for i = 1, #(hits or {}) do
+				local hit = hits[i]
+				local hitName = hit and hit[db.NAME]
+				if type(hitName) == "string" and lower(hitName) == want then
+					entry = hit
+					break
+				end
+				local strippedHit = type(hitName) == "string" and hitName:gsub("%s*%([Rr]ank %d+%)%s*$", "") or ""
+				if strippedHit ~= "" and lower(strippedHit) == want then
+					entry = hit
+					break
+				end
+			end
+		end
+		if entry then
+			id = id or entry[db.ID]
+			name, rank, icon = SpellInfo(id)
+			if not name then
+				name = entry[db.NAME]
+				if type(name) == "string" then
+					name = name:gsub("%s*%([Rr]ank %d+%)%s*$", "")
+				end
+			end
+		end
+	end
+	if not name or name == "" then
+		return false, "Unknown spell: " .. raw
+	end
 	local want = lower(name)
 	local i
 	for i = 1, #list do

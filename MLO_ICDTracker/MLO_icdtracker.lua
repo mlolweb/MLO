@@ -869,7 +869,7 @@ local def = {
 						{ type = "header", label = "Focus", align = "left", leftPad = 6 },
 						{ type = "toggle", width = "half", get = TextGet("focusBuffs"), set = TextSet("focusBuffs"), label = "Focus buffs" },
 						{ type = "toggle", width = "half", get = TextGet("focusDebuffs"), set = TextSet("focusDebuffs"), label = "Focus debuffs" },
-						{ type = "header", label = "List of buff & debuff names to never show cooldown text on" },
+						{ type = "header", label = "Blacklist: dont show cooldown numbers on listed spells" },
 						{ type = "description", label = "Matching buffs and debuffs stay on the unit frame, without a cooldown number." },
 						{
 							type = "custom",

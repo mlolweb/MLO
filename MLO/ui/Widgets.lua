@@ -1377,6 +1377,7 @@ function W.ShowUrlPopup(title, desc, url)
 	if W.CloseRenamePopup then W.CloseRenamePopup() end
 	if not urlPopup then
 		local f = CreateFrame("Frame", nil, UIParent)
+		f.mloUI = true
 		f:SetFrameStrata("DIALOG")
 		f:SetWidth(420)
 		f:SetPoint("CENTER", UIParent, "CENTER", 0, 60)
@@ -1520,6 +1521,7 @@ function W.ShowRenamePopup(id)
 	if urlPopup then urlPopup:Hide() end
 	if not renamePopup then
 		local f = CreateFrame("Frame", nil, UIParent)
+		f.mloUI = true
 		f:SetFrameStrata("DIALOG")
 		f:SetWidth(340)
 		f:SetHeight(132)
