@@ -756,7 +756,7 @@ Types.header = {
 		f:SetHeight(24)
 		f.bg = T.Tex(f, "BACKGROUND", C.header)
 		f.bg:SetAllPoints()
-		f.label = T.Text(f, 14, C.text)
+		f.label = T.Text(f, 13, C.text)
 		f.label:SetWordWrap(false)
 		f.label:SetJustifyH("CENTER")
 		f.label:SetPoint("CENTER", f, "CENTER", 0, 0)
@@ -769,8 +769,18 @@ Types.header = {
 	end,
 	setup = function(f, width)
 		f:SetWidth(width)
-		f.label:SetWidth(width)
-		f.label:SetJustifyH("CENTER")
+		f.label:ClearAllPoints()
+		local align = f.entry and f.entry.align
+		if align == "left" then
+			local pad = tonumber(f.entry.leftPad) or 6
+			f.label:SetJustifyH("LEFT")
+			f.label:SetPoint("LEFT", f, "LEFT", pad, 0)
+			f.label:SetWidth(max(width - pad, 40))
+		else
+			f.label:SetJustifyH("CENTER")
+			f.label:SetPoint("CENTER", f, "CENTER", 0, 0)
+			f.label:SetWidth(width)
+		end
 		f.label:SetText(Label(f.entry, f.adapter))
 	end,
 	refresh = function() end,
