@@ -473,15 +473,19 @@ local function ScreenTopLeft()
 end
 
 -- Re-anchor from the top-left so changing height keeps the title bar put.
--- Pass coords captured before SetUserPlaced(false); that call can restore the center anchor.
+-- Pass UIParent coords captured before SetUserPlaced(false); that call can restore the center anchor.
+-- SetPoint offsets are in the window's own scale, so convert from UIParent space.
 local function AnchorTopLeft(left, top)
 	if not left or not top then
 		left, top = ScreenTopLeft()
 	end
 	if not left or not top then return end
+	local fs = frame:GetEffectiveScale() or 1
+	local us = UIParent:GetEffectiveScale() or 1
+	if fs == 0 then fs = 1 end
 	frame:SetUserPlaced(false)
 	frame:ClearAllPoints()
-	frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+	frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left * us / fs, top * us / fs)
 end
 
 local function SavePosition()
