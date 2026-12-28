@@ -560,18 +560,32 @@ local function TextDb()
 	return P and P.db and P.db.cooldownText
 end
 
+local function ClampMmss(v)
+	v = tonumber(v) or 0
+	if v < 0 then return 0 end
+	if v > 10 then return 10 end
+	return v
+end
+
 local function TextGet(key)
 	return function()
 		local d = TextDb()
-		if d and d[key] ~= nil then return d[key] end
-		local defs = ICD.CooldownText and ICD.CooldownText.Defaults and ICD.CooldownText.Defaults()
-		return defs and defs[key]
+		local v
+		if d and d[key] ~= nil then
+			v = d[key]
+		else
+			local defs = ICD.CooldownText and ICD.CooldownText.Defaults and ICD.CooldownText.Defaults()
+			v = defs and defs[key]
+		end
+		if key == "mmSSDuration" then return ClampMmss(v) end
+		return v
 	end
 end
 
 local function TextSet(key)
 	return function(_, v)
 		local d = TextDb()
+		if key == "mmSSDuration" then v = ClampMmss(v) end
 		if d then d[key] = v end
 		if ICD.CooldownText then ICD.CooldownText.ApplySettings() end
 	end
@@ -816,6 +830,9 @@ local def = {
 						{ type = "range", get = TextGet("minDuration"), set = TextSet("minDuration"), label = "Minimum cooldown duration to display text",
 							min = 0, max = 30, step = 0.5,
 							desc = "Cooldowns shorter than this do not show a number. Default 3 seconds hides the global cooldown." },
+						{ type = "range", get = TextGet("mmSSDuration"), set = TextSet("mmSSDuration"), label = "MM:SS from",
+							min = 0, max = 10, step = 0.1,
+							desc = "Show one decimal when the remaining time is below this many seconds. 0 keeps whole seconds." },
 						{ type = "range", get = TextGet("minFontSize"), set = TextSet("minFontSize"), label = "Minimum font size for showing countdown numbers",
 							min = 2, max = 64, step = 1,
 							desc = "Hide the number when the scaled text would be smaller than this." },

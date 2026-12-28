@@ -132,10 +132,24 @@ local function PeriodStyle(remain)
 end
 
 local function TimeText(remain)
-	if remain < MINUTEISH then
+	local mmss = tonumber(db().mmSSDuration) or 0
+	if mmss > 10 then mmss = 10 end
+	if mmss < 0 then mmss = 0 end
+	if mmss > 0 and remain <= mmss and remain < MINUTEISH then
+		if remain <= 0 then return "", remain end
+		return format("%.1f", remain), 0.1
+	elseif remain < MINUTEISH then
 		local seconds = round(remain)
 		if seconds == 0 then return "", remain end
-		return tostring(seconds), remain - (seconds - 0.51)
+		local nextUpdate = remain - (seconds - 0.51)
+		if mmss > 0 and remain > mmss then
+			local untilTenths = remain - mmss
+			if untilTenths < nextUpdate then nextUpdate = untilTenths end
+		end
+		return tostring(seconds), nextUpdate
+	elseif mmss > 0 and remain < mmss then
+		local seconds = round(remain)
+		return format("%d:%02d", floor(seconds / MINUTE), seconds % MINUTE), remain - (seconds - 0.51)
 	elseif remain < HOURISH then
 		local minutes = round(remain / MINUTE)
 		local nextUpdate = minutes > 1 and (remain - (minutes * MINUTE - HALFMINUTEISH)) or (remain - MINUTEISH)
