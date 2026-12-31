@@ -144,6 +144,23 @@ function ES.BuildSettingsTabs()
 				Tog("AutoRepairGear", "Repair automatically", "Repair your gear at merchants. Hold Shift to skip once."),
 				Tog("AutoRepairGuildFunds", "Use guild funds if available", "Prefer guild bank repair when you can use it.", false, parentOff("AutoRepairGear")),
 				Tog("AutoRepairShowSummary", "Show repair summary", "Print repair cost in chat.", false, parentOff("AutoRepairGear")),
+				Hdr("Loot rolls"),
+				Tog("SkipLootRollConfirm", "Skip roll-confirm windows", "Clicking Greed or Need on a loot roll applies immediately, without the confirm popup."),
+				Tog("AutoGreedGreen", "Auto-greed on Green items", "Greed on uncommon (green) group loot rolls. Hold Shift to skip a roll."),
+				Tog("AutoGreedBlue", "Auto-greed on Blue items", "Greed on rare (blue) group loot rolls. Hold Shift to skip a roll."),
+				attachExpand({
+					type = "custom",
+					key = "AutoGreedFrozenOrb",
+					height = 24,
+					desc = "Greed on Frozen Orb group loot rolls. Hold Shift to skip a roll. Hover the item for its tooltip.",
+					setup = function(host, adapter, entry)
+						if ES.MountFrozenOrbToggle then ES.MountFrozenOrbToggle(host, adapter, entry) end
+					end,
+					refresh = function(host, adapter, entry)
+						if ES.RefreshFrozenOrbToggle then ES.RefreshFrozenOrbToggle(host, adapter, entry) end
+					end,
+					disabled = function(a) return not a:IsEnabled() end,
+				}),
 			},
 		},
 		{

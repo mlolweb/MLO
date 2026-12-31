@@ -27,6 +27,10 @@ ES.defaults = {
 	AutoRepairGear = false,
 	AutoRepairGuildFunds = true,
 	AutoRepairShowSummary = true,
+	SkipLootRollConfirm = false,
+	AutoGreedGreen = false,
+	AutoGreedBlue = false,
+	AutoGreedFrozenOrb = false,
 
 	-- Social
 	NoDuelRequests = false,

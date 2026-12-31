@@ -1,4 +1,4 @@
--- MLO Extra Settings - Automation (quests, gossip, summon, res, release, sell, repair)
+-- MLO Extra Settings - Automation (quests, gossip, summon, res, release, sell, repair, loot rolls)
 -- Created by Sorcher @ Icecrown
 local ADDON = ...
 local MLO = _G.MLO
@@ -6,6 +6,8 @@ local ns = MLO and MLO.GetNamespace and MLO.GetNamespace()
 if not ns then return end
 local ES = ns.ExtraSettings
 local Timers = ns.Timers
+local T = ns.Theme
+local W = ns.Widgets
 
 local M = {}
 ES.RegisterModule("Automation", M)
@@ -14,6 +16,17 @@ local function P() return ES.Plugin() end
 
 local sellTicker
 local releaseTimer
+
+local FROZEN_ORB_ID = 43102
+local FROZEN_ORB_ICON = "Interface\\Icons\\INV_Misc_FrostEmblem_01"
+local FROZEN_ORB_FALLBACK = "|cffa335ee|Hitem:43102:0:0:0:0:0:0:0|h[Frozen Orb]|h|r"
+local ROLL_NEED, ROLL_GREED = 1, 2
+local QUALITY_GREEN, QUALITY_BLUE = 2, 3
+
+local rolled = {}
+local autoGreedPending = {}
+local frozenOrbHost
+local scanTip
 
 local function StopSell()
 	if sellTicker then sellTicker:Cancel(); sellTicker = nil end
@@ -262,11 +275,311 @@ local function OnMerchantClosed()
 	StopSell()
 end
 
-function M:Enable() end
+local function ItemIdFromLink(link)
+	if type(link) ~= "string" then return nil end
+	return tonumber(string.match(link, "item:(%d+)"))
+end
+
+local function QueryFrozenOrb()
+	if GetItemInfo and GetItemInfo(FROZEN_ORB_ID) then return end
+	if not scanTip then
+		scanTip = CreateFrame("GameTooltip", "MLOESFrozenOrbTip", nil, "GameTooltipTemplate")
+		if scanTip.SetOwner then scanTip:SetOwner(UIParent, "ANCHOR_NONE") end
+	end
+	if scanTip.SetHyperlink then
+		scanTip:SetHyperlink("item:" .. FROZEN_ORB_ID)
+	end
+end
+
+function ES.FrozenOrbItemLink()
+	local _, link = GetItemInfo and GetItemInfo(FROZEN_ORB_ID)
+	if type(link) == "string" and link ~= "" then return link end
+	return FROZEN_ORB_FALLBACK
+end
+
+function ES.FrozenOrbIcon()
+	if not GetItemInfo then return FROZEN_ORB_ICON end
+	local tex = select(10, GetItemInfo(FROZEN_ORB_ID))
+	if type(tex) == "string" and tex ~= "" then return tex end
+	return FROZEN_ORB_ICON
+end
+
+local function HideLootRollConfirm(rollID)
+	if type(StaticPopup_Hide) == "function" then
+		StaticPopup_Hide("CONFIRM_LOOT_ROLL", rollID)
+	end
+	local n = STATICPOPUP_NUMDIALOGS or 4
+	local i
+	for i = 1, n do
+		local f = _G["StaticPopup" .. i]
+		if f and f.which == "CONFIRM_LOOT_ROLL" and (rollID == nil or f.data == rollID) then
+			if f.Hide then f:Hide() end
+		end
+	end
+end
+
+local function ConfirmPopupShown(rollID)
+	local n = STATICPOPUP_NUMDIALOGS or 4
+	local i
+	for i = 1, n do
+		local f = _G["StaticPopup" .. i]
+		if f and f.which == "CONFIRM_LOOT_ROLL" and f.data == rollID then
+			if not f.IsShown or f:IsShown() then return true end
+		end
+	end
+	return false
+end
+
+local function FinishLootRollConfirm(rollID, rollType)
+	if not ES.IsRunning() then return end
+	local name
+	if type(GetLootRollItemInfo) == "function" then
+		name = select(2, GetLootRollItemInfo(rollID))
+	end
+	if not name then
+		HideLootRollConfirm(rollID)
+		autoGreedPending[rollID] = nil
+		return
+	end
+	if type(ConfirmLootRoll) == "function" then
+		ConfirmLootRoll(rollID, rollType)
+	end
+	HideLootRollConfirm(rollID)
+	autoGreedPending[rollID] = nil
+end
+
+local function ShouldSkipConfirm(rollID, rollType)
+	if rollType ~= ROLL_NEED and rollType ~= ROLL_GREED then return false end
+	if ES.Get("SkipLootRollConfirm") then return true end
+	return rollType == ROLL_GREED and autoGreedPending[rollID] and true or false
+end
+
+local function OnConfirmLootRoll(_, _, rollID, rollType)
+	if not ES.IsRunning() then return end
+	rollID = tonumber(rollID)
+	rollType = tonumber(rollType)
+	if not rollID or not ShouldSkipConfirm(rollID, rollType) then return end
+	if ConfirmPopupShown(rollID) then
+		FinishLootRollConfirm(rollID, rollType)
+		return
+	end
+	local plug = P()
+	if plug and plug.After then
+		plug:After(0, function()
+			if ShouldSkipConfirm(rollID, rollType) then
+				FinishLootRollConfirm(rollID, rollType)
+			end
+		end)
+	else
+		FinishLootRollConfirm(rollID, rollType)
+	end
+end
+
+local function WantAutoGreed(quality, itemId, name)
+	if itemId == FROZEN_ORB_ID or name == "Frozen Orb" then
+		return ES.Get("AutoGreedFrozenOrb") and true or false
+	end
+	if quality == QUALITY_GREEN then return ES.Get("AutoGreedGreen") and true or false end
+	if quality == QUALITY_BLUE then return ES.Get("AutoGreedBlue") and true or false end
+	return false
+end
+
+local function TryAutoGreed(rollID, retried)
+	if not ES.IsRunning() then return end
+	if rolled[rollID] then return end
+	if not (ES.Get("AutoGreedGreen") or ES.Get("AutoGreedBlue") or ES.Get("AutoGreedFrozenOrb")) then
+		return
+	end
+	if IsShiftKeyDown and IsShiftKeyDown() then return end
+	if type(GetLootRollItemInfo) ~= "function" then return end
+	local _, name, _, quality, _, _, canGreed = GetLootRollItemInfo(rollID)
+	if not name then
+		if not retried then
+			local plug = P()
+			if plug and plug.After then
+				plug:After(0, function() TryAutoGreed(rollID, true) end)
+			end
+		end
+		return
+	end
+	local link = GetLootRollItemLink and GetLootRollItemLink(rollID)
+	local itemId = ItemIdFromLink(link)
+	if not WantAutoGreed(quality, itemId, name) then return end
+	if not canGreed then return end
+	rolled[rollID] = true
+	autoGreedPending[rollID] = true
+	if type(RollOnLoot) == "function" then
+		RollOnLoot(rollID, ROLL_GREED)
+	end
+end
+
+local function OnStartLootRoll(_, _, rollID)
+	rollID = tonumber(rollID)
+	if not rollID then return end
+	TryAutoGreed(rollID, false)
+end
+
+local function OnCancelLootRoll(_, _, rollID)
+	rollID = tonumber(rollID)
+	if not rollID then return end
+	rolled[rollID] = nil
+	autoGreedPending[rollID] = nil
+end
+
+local function OnItemInfoReceived()
+	if frozenOrbHost and ES.RefreshFrozenOrbToggle then
+		ES.RefreshFrozenOrbToggle(frozenOrbHost, frozenOrbHost.adapter, frozenOrbHost.entry)
+	end
+end
+
+local function ToggleFrozenOrb(host)
+	if not host or host.disabled then return end
+	local adapter = host.adapter
+	if not adapter or not adapter.Get or not adapter.Set then return end
+	local v = not adapter:Get("AutoGreedFrozenOrb")
+	if host.switch then host.switch:SetChecked(v) end
+	PlaySound(v and "igMainMenuOptionCheckBoxOn" or "igMainMenuOptionCheckBoxOff")
+	adapter:Set("AutoGreedFrozenOrb", v)
+end
+
+function ES.MountFrozenOrbToggle(host, adapter, entry)
+	if not host then return end
+	host.adapter = adapter
+	host.entry = entry
+	frozenOrbHost = host
+	QueryFrozenOrb()
+	if host._mloOrb then
+		ES.RefreshFrozenOrbToggle(host, adapter, entry)
+		return
+	end
+	host._mloOrb = true
+	host:SetHeight(24)
+
+	local row = CreateFrame("Button", nil, host)
+	row:SetAllPoints(host)
+	row:EnableMouse(true)
+	host.row = row
+
+	if W and W.CreateSwitch then
+		host.switch = W.CreateSwitch(row)
+	else
+		host.switch = CreateFrame("Button", nil, row)
+		host.switch:SetWidth(30)
+		host.switch:SetHeight(16)
+		function host.switch:SetChecked(v) self.checked = v and true or false end
+	end
+	host.switch:SetPoint("LEFT", row, "LEFT", 0, 0)
+	host.switch:EnableMouse(false)
+
+	if T and T.Tex then
+		host.hl = T.Tex(row, "BACKGROUND", { 1, 1, 1, 0.04 })
+		host.hl:SetAllPoints()
+		host.hl:Hide()
+	end
+
+	local prefix
+	if T and T.Text then
+		prefix = T.Text(row, 12, T.colors and T.colors.text)
+	else
+		prefix = row:CreateFontString(nil, "OVERLAY")
+	end
+	prefix:SetText("Auto-greed on")
+	prefix:SetPoint("LEFT", host.switch, "RIGHT", 8, 0)
+	host.prefix = prefix
+
+	local item = CreateFrame("Button", nil, row)
+	item:SetHeight(18)
+	item:EnableMouse(true)
+	item:SetPoint("LEFT", prefix, "RIGHT", 6, 0)
+	host.item = item
+
+	local icon = item:CreateTexture(nil, "ARTWORK")
+	icon:SetWidth(16)
+	icon:SetHeight(16)
+	icon:SetPoint("LEFT", item, "LEFT", 0, 0)
+	host.icon = icon
+
+	local link
+	if T and T.Text then
+		link = T.Text(item, 12)
+	else
+		link = item:CreateFontString(nil, "OVERLAY")
+	end
+	link:SetPoint("LEFT", icon, "RIGHT", 3, 0)
+	host.link = link
+
+	local function ShowItemTip(self)
+		local tipLink = ES.FrozenOrbItemLink()
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		if GameTooltip.SetHyperlink then
+			GameTooltip:SetHyperlink(tipLink)
+		end
+		GameTooltip:Show()
+	end
+	item:SetScript("OnEnter", ShowItemTip)
+	item:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	item:SetScript("OnClick", function(_, btn)
+		local tipLink = ES.FrozenOrbItemLink()
+		if IsModifiedClick and IsModifiedClick("CHATLINK") and HandleModifiedItemClick then
+			HandleModifiedItemClick(tipLink)
+			return
+		end
+		ToggleFrozenOrb(host)
+	end)
+
+	row:SetScript("OnEnter", function()
+		if host.hl then host.hl:Show() end
+		if T and T.Tooltip then
+			local desc = entry and entry.desc
+			T.Tooltip(row, "Auto-greed on Frozen Orb", desc)
+		end
+	end)
+	row:SetScript("OnLeave", function()
+		if host.hl then host.hl:Hide() end
+		if T and T.HideTooltip then T.HideTooltip() else GameTooltip:Hide() end
+	end)
+	row:SetScript("OnClick", function() ToggleFrozenOrb(host) end)
+
+	ES.RefreshFrozenOrbToggle(host, adapter, entry)
+end
+
+function ES.RefreshFrozenOrbToggle(host, adapter, entry)
+	if not host or not host._mloOrb then return end
+	host.adapter = adapter or host.adapter
+	host.entry = entry or host.entry
+	frozenOrbHost = host
+	QueryFrozenOrb()
+	local on = false
+	if host.adapter and host.adapter.Get then
+		on = host.adapter:Get("AutoGreedFrozenOrb") and true or false
+	end
+	if host.switch and host.switch.SetChecked then host.switch:SetChecked(on) end
+	if host.icon and host.icon.SetTexture then host.icon:SetTexture(ES.FrozenOrbIcon()) end
+	if host.link and host.link.SetText then host.link:SetText(ES.FrozenOrbItemLink()) end
+	local lw = 80
+	if host.link and host.link.GetStringWidth then
+		lw = (host.link:GetStringWidth() or 70) + 4
+	end
+	if host.item then host.item:SetWidth(16 + 3 + lw) end
+	local disabled = false
+	if host.adapter and host.adapter.IsEnabled then
+		disabled = not host.adapter:IsEnabled()
+	end
+	host.disabled = disabled
+	host:SetAlpha(disabled and 0.45 or 1)
+	if host.row and host.row.EnableMouse then host.row:EnableMouse(not disabled) end
+	if host.item and host.item.EnableMouse then host.item:EnableMouse(true) end
+end
+
+function M:Enable()
+	QueryFrozenOrb()
+end
 
 function M:Disable()
 	StopSell()
 	CancelRelease()
+	wipe(rolled)
+	wipe(autoGreedPending)
 end
 
 function M:Apply() end
@@ -283,6 +596,10 @@ function M.RegisterEvents(plug)
 	plug:RegisterEvent("PLAYER_DEAD", OnPlayerDead)
 	plug:RegisterEvent("MERCHANT_SHOW", OnMerchantShow)
 	plug:RegisterEvent("MERCHANT_CLOSED", OnMerchantClosed)
+	plug:RegisterEvent("START_LOOT_ROLL", OnStartLootRoll)
+	plug:RegisterEvent("CONFIRM_LOOT_ROLL", OnConfirmLootRoll)
+	plug:RegisterEvent("CANCEL_LOOT_ROLL", OnCancelLootRoll)
+	plug:RegisterEvent("GET_ITEM_INFO_RECEIVED", OnItemInfoReceived)
 end
 
 if M.RegisterEvents then ES.AddEventRegistrar(M.RegisterEvents) end
