@@ -120,6 +120,16 @@ local catalog = {
 		icon = "Interface\\Icons\\Spell_Nature_TremorTotem",
 		defaultEnabled = false,
 	},
+	{
+		id = "uitswap",
+		addon = "MLO_UITalentsSwap",
+		name = "UI & Talents Swap",
+		category = "Interface",
+		desc = "Save and restore action bar and talent profiles.",
+		icon = "Interface\\Icons\\INV_Scroll_05",
+		defaultEnabled = false,
+		conflicts = { "ActionBarSaver" },
+	},
 }
 
 local byId = {}
@@ -449,6 +459,9 @@ function Features.SetEnabled(id, on)
 	if not rec then return false end
 	local prev = rec.enabled and true or false
 	rec.enabled = on
+	if on and id == "uitswap" and ns.UITswap and ns.UITswap.TryImportFromABS then
+		ns.UITswap.TryImportFromABS()
+	end
 	NotifyReloadToggle(id, prev, on)
 	if ns.Window and ns.Window.OnPluginStateChanged then
 		ns.Window.OnPluginStateChanged(Features.GetAdapter(id))

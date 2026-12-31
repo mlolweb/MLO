@@ -19,6 +19,7 @@ core\DB.lua
 core\Slash.lua
 core\ChatGuard.lua
 core\VersionSync.lua
+core\UITswap.lua
 
 ui\Theme.lua
 ui\SpellDB.lua

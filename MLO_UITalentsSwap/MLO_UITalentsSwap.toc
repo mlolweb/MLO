@@ -1,0 +1,16 @@
+## Interface: 30300
+## Title: MLO |cff69ccf0UI & Talents Swap|r
+## Notes: Save and restore action bar and talent profiles for MLO (LoadOnDemand).
+## Author: Sorcher @ Icecrown
+## Version: 1.0
+## Dependencies: MLO
+## LoadOnDemand: 1
+## X-Category: Utility
+
+Store.lua
+Bars.lua
+UI.lua
+Talents.lua
+TalentsCodec.lua
+TalentsUI.lua
+MLO_uitswap.lua

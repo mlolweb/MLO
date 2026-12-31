@@ -29,6 +29,7 @@ local WIRE = {
 	{ id = 7, key = "nameplates" },
 	{ id = 8, key = "platebuffs" },
 	{ id = 9, key = "totembar" },
+	{ id = 10, key = "uitswap" },
 }
 
 local idToKey = {}

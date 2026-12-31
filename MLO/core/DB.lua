@@ -44,6 +44,19 @@ local defaults = {
 				buttons = {}, -- [buttonName] = count
 			},
 		},
+		-- Per-class action-bar profiles for UI & Talents Swap.
+		uitswap = {
+			importedFromABS = false,
+			recreateMacros = true,
+			sets = {},
+			talentSets = {},
+		},
+	},
+	char = {
+		uitswap = {
+			active = "",
+			talentActive = "",
+		},
 	},
 }
 DB.defaults = defaults

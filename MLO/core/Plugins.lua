@@ -85,6 +85,9 @@ function Plugins.SetEnabled(P, on)
 	end
 	local prev = rec.enabled and true or false
 	rec.enabled = on
+	if on and P.id == "uitswap" and ns.UITswap and ns.UITswap.TryImportFromABS then
+		ns.UITswap.TryImportFromABS()
+	end
 	-- Catalog feature addons: enable and disable only take effect after Reload UI.
 	-- Do not Start, Stop, or run OnDisable from the toggle; the loaded feature keeps running.
 	-- Non-catalog plugins (tests / future in-hub) still start/stop live.

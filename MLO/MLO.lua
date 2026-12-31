@@ -1,7 +1,7 @@
 -- MLO - MLO.lua: hub bootstrap and public window API
 -- Created by Sorcher @ Icecrown
 -- Single source of truth for hub + feature versions (bump via tools\01_MLO_feature_version_update.ps1).
-local FeatureVersions = { hub="1.5", chatfilter="1.4", extrasettings="1.2", icdtracker="1.2", fasterkeypress="1.0", interruptbar="1.1", nameplates="1.1", platebuffs="1.1", totembar="1.0" }
+local FeatureVersions = { hub="1.5", chatfilter="1.4", extrasettings="1.2", icdtracker="1.2", fasterkeypress="1.0", interruptbar="1.1", nameplates="1.1", platebuffs="1.1", totembar="1.0", uitswap="1.0" }
 local ADDON, ns = ...
 local MLO, U, Events = ns.MLO, ns.Util, ns.Events
 
@@ -70,6 +70,9 @@ function MLO.DisableAddonsAndReload(names)
 	end
 	for _, name in ipairs(names) do
 		if type(name) == "string" and MLO.IsAddonPresent(name) then
+			if name == "ActionBarSaver" and ns.UITswap and ns.UITswap.TryImportFromABS then
+				ns.UITswap.TryImportFromABS()
+			end
 			DisableAddOn(name)
 		end
 	end
@@ -105,6 +108,9 @@ local function Login()
 	ns.loggedIn = true
 	ns.Minimap.Init()
 	ns.Plugins.StartAll()
+	if ns.UITswap and ns.UITswap.TryImportFromABS and ns.Features and ns.Features.IsEnabled and ns.Features.IsEnabled("uitswap") then
+		ns.UITswap.TryImportFromABS()
+	end
 	if ns.db.profile.general.loginMessage then
 		local c = "|cff" .. ns.accentHex
 		DEFAULT_CHAT_FRAME:AddMessage(c .. "MLO|r |cff909090v" .. MLO.version .. "|r |cff808080- by Sorcher@Icecrown|r - type " .. c .. "/mlo|r")
