@@ -220,6 +220,25 @@ Action-bar profiles and talent profiles are stored separately, shared by every c
 
 ***
 
+## Bags
+
+**Find items, sort gear, and refill consumables in the normal Blizzard bags.**
+
+Bags keeps the default bag windows. Type in the search box to hide what you are not looking for. Turn on organize to keep gear in a chosen order. Open the bank to refill food, potions, flasks or elixirs up to a count you set.
+
+* Search bags and the bank by item name, slot (head, ring, and so on), equipment-set name, or quality. Junk, grey and gray mean poor. White, green and blue mean those item qualities.
+* After two characters, items that do not match fade. Matches get a border. Shift+B in the search box opens every bag, including the bank.
+* Organize sorts gear in the bags you pick, by item type or by equipment set. It can run on every bag change, or only when you click the organize icon.
+* Mouse over an item to outline other gear of the same type, or other items in the same equipment set.
+* Bank to Bag top-up moves enabled consumables from the bank into your bags while the bank is open, until each one reaches the max you set.
+
+<div style="display: flex; overflow-x: auto; gap: 10px; scroll-snap-type: x mandatory;">
+  <img src="https://github.com/user-attachments/assets/dc80028c-d91a-4e70-b7c9-688933094c19" alt="bags_1" width="300" style="scroll-snap-align: start;">
+  <img src="https://github.com/user-attachments/assets/3df7913b-37bb-4677-93bd-bf2cb0dbb450" alt="bags_2" width="300" style="scroll-snap-align: start;">
+</div>
+
+***
+
 ## Getting started
 
 1. Download and extract the zip into `Interface\AddOns`.
@@ -244,6 +263,6 @@ If another addon already does that job, MLO detects the conflict and asks you to
 | `/mlo minimap` | Show or hide the minimap button |
 | `/mlo version` | Show the version |
 
-Feature ids: `chatfilter`, `extrasettings`, `icdtracker` (Cooldowns), `fasterkeypress`, `interruptbar`, `nameplates`, `platebuffs`, `totembar`, `uitswap`.
+Feature ids: `chatfilter`, `extrasettings`, `icdtracker` (Cooldowns), `fasterkeypress`, `interruptbar`, `nameplates`, `platebuffs`, `totembar`, `uitswap`, `bags`.
 
 Created by Sorcher @ Icecrown.
