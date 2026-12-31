@@ -110,14 +110,9 @@ local AppearanceTab = {
 		set = function(_, v) G().scale = v; if ns.Window then ns.Window.ApplyScale() end end },
 	{ type = "execute", label = "Reset window position", desc = "Moves the window back to the centre of the screen.",
 		func = function() if ns.Window then ns.Window.ResetPosition() end end },
-	{ type = "header", label = "Minimap" },
-	{ type = "toggle", label = "Show minimap button", desc = "Left-click: toggle the window. Right-click: About page. Drag: move it around the minimap.",
+	{ type = "toggle", label = "Show minimap button", desc = "Left-click: toggle the window. Right-click: Quick access to favorites, or the About page if none. Drag: move it around the minimap.",
 		get = function() return not G().minimap.hide end,
 		set = function(_, v) G().minimap.hide = not v; ns.Minimap.Update() end },
-	{ type = "header", label = "Chat" },
-	{ type = "toggle", label = "Show load message", desc = "Show the MLO load line in chat when you log in.",
-		get = function() return G().loginMessage end,
-		set = function(_, v) G().loginMessage = v and true or false end },
 }
 
 Pages.General = adapter({

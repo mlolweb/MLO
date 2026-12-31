@@ -300,11 +300,13 @@ function def:EQUIPMENT_SETS_CHANGED()
 end
 
 function def:PLAYER_REGEN_DISABLED()
+	Bags.UI.OnCombatStart()
 	Bags.Organize.OnCombatStart()
 	Bags.Topup.OnCombatStart()
 end
 
 function def:PLAYER_REGEN_ENABLED()
+	Bags.UI.OnCombatEnd()
 	Bags.Organize.OnCombatEnd()
 	Bags.Topup.OnCombatEnd()
 end

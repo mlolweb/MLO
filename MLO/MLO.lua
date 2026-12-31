@@ -111,10 +111,8 @@ local function Login()
 	if ns.UITswap and ns.UITswap.TryImportFromABS and ns.Features and ns.Features.IsEnabled and ns.Features.IsEnabled("uitswap") then
 		ns.UITswap.TryImportFromABS()
 	end
-	if ns.db.profile.general.loginMessage then
-		local c = "|cff" .. ns.accentHex
-		DEFAULT_CHAT_FRAME:AddMessage(c .. "MLO|r |cff909090v" .. MLO.version .. "|r |cff808080- by Sorcher@Icecrown|r - type " .. c .. "/mlo|r")
-	end
+	local c = "|cff" .. ns.accentHex
+	DEFAULT_CHAT_FRAME:AddMessage(c .. "MLO|r |cff909090v" .. MLO.version .. "|r |cff808080- by Sorcher@Icecrown|r - type " .. c .. "/mlo|r")
 	QueueWindowRestore()
 	if ns.ChatGuard and ns.ChatGuard.Start then
 		ns.ChatGuard.Start()

@@ -538,11 +538,14 @@ local function SwapSlots(a, b)
 end
 
 local function Schedule(delay)
+	if pending then return end
 	pending = true
 	if plugin and plugin.After then
 		plugin:After(delay or DEBOUNCE, function()
 			Organize.Tick()
 		end)
+	else
+		pending = false
 	end
 end
 
@@ -567,8 +570,10 @@ function Organize.Tick()
 		return
 	end
 	if InCombat() then
+		local resume = manualRun
 		combatWait = true
 		StopWorker()
+		manualRun = resume
 		return
 	end
 	combatWait = false
@@ -734,20 +739,24 @@ end
 
 function Organize.OnBagUpdate()
 	familyCache = {}
+	if InCombat() then
+		combatWait = true
+		return
+	end
 	if busy then
 		if worker then worker:Show() end
 		return
 	end
 	if not OrganizeOn() or not AlwaysMode() then return end
-	if doneSig then
-		local sig = SelectedSig()
-		if BagsUnchanged(sig) then return end
-	end
 	Organize.Request()
 end
 
 function Organize.OnItemInfo()
 	if not OrganizeOn() then return end
+	if InCombat() then
+		combatWait = true
+		return
+	end
 	if waitingCache then
 		waitingCache = false
 		if manualRun then
@@ -762,15 +771,15 @@ function Organize.OnItemInfo()
 		return
 	end
 	if not AlwaysMode() then return end
-	if doneSig then
-		local sig = SelectedSig()
-		if BagsUnchanged(sig) then return end
-	end
 	Organize.Request()
 end
 
 function Organize.OnSetsChanged()
 	Organize.RebuildSets()
+	if InCombat() then
+		combatWait = true
+		return
+	end
 	if SortMode() == "equipset" then
 		InvalidateDone()
 		if manualRun then Organize.RunNow() else Organize.Request() end
@@ -794,6 +803,10 @@ function Organize.OnCombatEnd()
 end
 
 function Organize.OnLockChanged()
+	if InCombat() then
+		combatWait = true
+		return
+	end
 	if busy or pending then
 		if worker then worker:Show() end
 	end

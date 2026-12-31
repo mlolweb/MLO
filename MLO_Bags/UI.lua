@@ -36,6 +36,20 @@ local hoverHooked = setmetatable({}, { __mode = "k" })
 local hoverBag, hoverSlot, hoverId, hoverLink
 local ShowAllBags
 local ApplyHover
+local combatHold = false
+local refreshWait = 0
+local sliceButtons
+local sliceIndex = 1
+local SETTLE = 0.12
+local SLICE = 28
+
+local function InCombat()
+	local lock = _G.InCombatLockdown
+	if type(lock) == "function" and lock() then return true end
+	local affect = _G.UnitAffectingCombat
+	if type(affect) == "function" and affect("player") then return true end
+	return false
+end
 
 local function NumBagSlots()
 	return tonumber(_G.NUM_BAG_SLOTS) or 4
@@ -328,6 +342,10 @@ local function ButtonItem(btn, bag, slot)
 end
 
 ApplyHover = function()
+	if InCombat() then
+		combatHold = true
+		return
+	end
 	ClearHoverBorders()
 	local org = Bags.Organize
 	if not hoverId or not org or not org.HoverActive or not org.HoverActive() then
@@ -397,24 +415,62 @@ local function ApplyButton(btn, bag, slot)
 	end
 end
 
-local function ApplyFilter()
-	if not EnhancedOn() or not Search or not Search.IsActive() then
-		ForEachItemButton(function(btn)
-			if btn.SetAlpha then btn:SetAlpha(1) end
-			SetBorder(btn, nil)
-			EnsureHoverHook(btn)
-		end)
-		ApplyHover()
-		return
-	end
-	ForEachItemButton(function(btn, bag, slot)
-		EnsureHoverHook(btn)
-		ApplyButton(btn, bag, slot)
-	end)
-	ApplyHover()
+local function ResetSlice()
+	sliceButtons = nil
+	sliceIndex = 1
 end
 
-local function ScheduleRefresh()
+local function CollectSliceButtons()
+	local list = {}
+	ForEachItemButton(function(btn, bag, slot)
+		list[#list + 1] = { btn, bag, slot }
+	end)
+	return list
+end
+
+local function ApplyFilterSlice()
+	if InCombat() then
+		combatHold = true
+		ResetSlice()
+		return true
+	end
+	if not sliceButtons then
+		sliceButtons = CollectSliceButtons()
+		sliceIndex = 1
+	end
+	local n = 0
+	local active = EnhancedOn() and Search and Search.IsActive()
+	while sliceButtons[sliceIndex] and n < SLICE do
+		local entry = sliceButtons[sliceIndex]
+		local btn, bag, slot = entry[1], entry[2], entry[3]
+		EnsureHoverHook(btn)
+		if active then
+			ApplyButton(btn, bag, slot)
+		elseif btn.SetAlpha then
+			btn:SetAlpha(1)
+			SetBorder(btn, nil)
+		end
+		sliceIndex = sliceIndex + 1
+		n = n + 1
+	end
+	if sliceButtons[sliceIndex] then return false end
+	ResetSlice()
+	ApplyHover()
+	return true
+end
+
+local function ScheduleRefresh(settle)
+	if InCombat() then
+		combatHold = true
+		if refreshFrame then refreshFrame:Hide() end
+		return
+	end
+	if settle then
+		if refreshWait < SETTLE then refreshWait = SETTLE end
+		ResetSlice()
+	else
+		refreshWait = 0
+	end
 	if refreshFrame then refreshFrame:Show() end
 end
 
@@ -748,9 +804,18 @@ local function EnsureRefreshFrame()
 	if refreshFrame then return end
 	refreshFrame = CreateFrame("Frame")
 	refreshFrame:Hide()
-	refreshFrame:SetScript("OnUpdate", function(self)
-		self:Hide()
-		ApplyFilter()
+	refreshFrame:SetScript("OnUpdate", function(self, elapsed)
+		if InCombat() then
+			combatHold = true
+			self:Hide()
+			return
+		end
+		if refreshWait > 0 then
+			refreshWait = refreshWait - (tonumber(elapsed) or 0)
+			if refreshWait > 0 then return end
+			refreshWait = 0
+		end
+		if ApplyFilterSlice() then self:Hide() end
 	end)
 end
 
@@ -870,16 +935,19 @@ local function EnsureSearch()
 end
 
 function UI.RefreshLayout()
+	if InCombat() then
+		combatHold = true
+	end
 	if not EnhancedOn() then
 		HideSearch()
-		RestoreAll()
+		if not InCombat() then RestoreAll() end
 		UpdateOrganizeButton()
 		return
 	end
 	if not AnyFilteredOpen() then
 		ClearSearch(true)
 		HideSearch()
-		RestoreAll()
+		if not InCombat() then RestoreAll() end
 		UpdateOrganizeButton()
 		return
 	end
@@ -903,26 +971,28 @@ local function OnContainerUpdate(frame)
 	local bag = frame:GetID()
 	if bag == KeyringId() then return end
 	if not IsPlayerBag(bag) and not IsBankBag(bag) then return end
+	if InCombat() then
+		combatHold = true
+		return
+	end
 	local size = tonumber(frame.size) or 0
 	local slot
 	for slot = 1, size do
 		local btn = frame.GetName and _G[frame:GetName() .. "Item" .. slot]
-		if btn then
-			EnsureHoverHook(btn)
-			ApplyButton(btn, bag, btn.GetID and btn:GetID() or slot)
-		end
+		if btn then EnsureHoverHook(btn) end
 	end
-	ApplyHover()
+	ScheduleRefresh(true)
 end
 
 local function OnBankButtonUpdate(button)
 	if not button then return end
 	if button.isBag then return end
-	local slot = button.GetID and button:GetID()
-	if not slot then return end
+	if InCombat() then
+		combatHold = true
+		return
+	end
 	EnsureHoverHook(button)
-	ApplyButton(button, BankId(), slot)
-	ApplyHover()
+	ScheduleRefresh(true)
 end
 
 local function InstallHooks()
@@ -972,6 +1042,10 @@ end
 
 function UI.Stop()
 	started = false
+	combatHold = false
+	refreshWait = 0
+	ResetSlice()
+	if refreshFrame then refreshFrame:Hide() end
 	ClearSearch(true)
 	HideSearch()
 	if organizeBtn then organizeBtn:Hide() end
@@ -979,8 +1053,25 @@ function UI.Stop()
 	RestoreAll()
 end
 
+function UI.OnCombatStart()
+	combatHold = true
+	refreshWait = 0
+	ResetSlice()
+	if refreshFrame then refreshFrame:Hide() end
+end
+
+function UI.OnCombatEnd()
+	if not started then return end
+	combatHold = false
+	ScheduleRefresh(true)
+end
+
 function UI.OnSettingChanged()
 	if not started then return end
+	if InCombat() then
+		combatHold = true
+		return
+	end
 	if not EnhancedOn() then
 		ClearSearch(true)
 		HideSearch()
@@ -999,22 +1090,30 @@ end
 
 function UI.OnItemInfo(itemId)
 	if Search then Search.InvalidateItem(itemId) end
+	if InCombat() then
+		combatHold = true
+		return
+	end
 	if EnhancedOn() then
-		ScheduleRefresh()
+		ScheduleRefresh(true)
 	else
-		ApplyHover()
+		ScheduleRefresh(true)
 	end
 end
 
 function UI.OnSetsChanged()
 	if Search then Search.RebuildSets() end
+	if InCombat() then
+		combatHold = true
+		return
+	end
 	if EnhancedOn() then ScheduleRefresh() end
 end
 
 function UI.OnBagUpdate()
-	if EnhancedOn() then
-		ScheduleRefresh()
-	else
-		ApplyHover()
+	if InCombat() then
+		combatHold = true
+		return
 	end
+	ScheduleRefresh(true)
 end

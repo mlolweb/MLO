@@ -434,6 +434,7 @@ function Win.RefreshSidebar()
 		favMeta.first = ri + 1
 		favMeta.count = #favs
 		for _, e in ipairs(favs) do row(e.id, e.name, e.icon, true, e.tip, e.liveToggle, true) end
+		y = y + 10
 		firstCat = false
 	end
 	local CAT_PRI = { General = 1, Combat = 2 }

@@ -149,6 +149,8 @@ local function ListOpen()
 end
 
 local bankSession = false
+local bagQueued = false
+local combatHold = false
 
 local function BankOpen()
 	local bank = _G.BankFrame
@@ -729,6 +731,37 @@ local function StopWorker()
 	if worker then worker:Hide() end
 end
 
+local function QueueBagWork()
+	if not started then return end
+	if InCombat() then
+		combatHold = true
+		StopWorker()
+		return
+	end
+	if bagQueued then return end
+	bagQueued = true
+	if plugin and plugin.After then
+		plugin:After(DEBOUNCE, function()
+			bagQueued = false
+			if not started then return end
+			if InCombat() then
+				combatHold = true
+				return
+			end
+			if TopupOn() or ListOpen() then Topup.Scan() end
+			if busy then
+				Schedule(RETRY)
+				return
+			end
+			Topup.Request()
+		end)
+	else
+		bagQueued = false
+		if TopupOn() or ListOpen() then Topup.Scan() end
+		Topup.Request()
+	end
+end
+
 local function ClearSkips()
 	local items = Items()
 	if not items then return end
@@ -851,12 +884,18 @@ function Topup.Start()
 	started = true
 	cacheWaits = 0
 	EnsureWorker()
-	if TopupOn() or ListOpen() then Topup.Scan() end
+	if InCombat() then
+		combatHold = true
+	elseif TopupOn() or ListOpen() then
+		Topup.Scan()
+	end
 	Topup.Request()
 end
 
 function Topup.Stop()
 	started = false
+	bagQueued = false
+	combatHold = false
 	bankSession = false
 	ClearSkips()
 	StopWorker()
@@ -871,48 +910,61 @@ function Topup.OnSettingChanged()
 		Topup.RefreshList()
 		return
 	end
-	Topup.Scan()
+	if InCombat() then
+		combatHold = true
+	else
+		Topup.Scan()
+	end
 	Topup.RefreshPreferred()
 	Topup.Request()
 end
 
 function Topup.OnBagUpdate()
-	if not started then return end
-	if TopupOn() or ListOpen() then Topup.Scan() end
-	if busy then
-		Schedule(RETRY)
-		return
-	end
-	Topup.Request()
+	QueueBagWork()
 end
 
 function Topup.OnBankChanged(isOpen)
 	if isOpen == nil then isOpen = BankOpen() end
 	bankSession = isOpen and true or false
-	Topup.OnBagUpdate()
+	if InCombat() then
+		combatHold = true
+		StopWorker()
+		return
+	end
+	if TopupOn() or ListOpen() then Topup.Scan() end
+	Topup.Request()
 	if bankSession and plugin and type(plugin.After) == "function" then
 		plugin:After(0.25, function()
 			if not started or not bankSession then return end
+			if InCombat() then
+				combatHold = true
+				return
+			end
 			if TopupOn() or ListOpen() then Topup.Scan() end
 		end)
 	end
 end
 
 function Topup.OnItemInfo()
-	if not started then return end
-	if TopupOn() or ListOpen() then Topup.Scan() end
-	Topup.Request()
+	QueueBagWork()
 end
 
 function Topup.OnCombatStart()
+	combatHold = true
+	bagQueued = false
 	StopWorker()
 end
 
 function Topup.OnCombatEnd()
-	Topup.Request()
+	combatHold = false
+	QueueBagWork()
 end
 
 function Topup.OnLockChanged()
+	if InCombat() then
+		combatHold = true
+		return
+	end
 	if busy then Schedule(RETRY) end
 end
 

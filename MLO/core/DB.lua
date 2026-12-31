@@ -14,7 +14,6 @@ local defaults = {
 			accent = { r = 0.25, g = 0.62, b = 1.0, a = 1 },
 			scale = 1,
 			minimap = { hide = false, angle = 200 },
-			loginMessage = true,
 		},
 		plugins = {},
 		-- Per-profile window chrome: favorites and visual-only feature names.
