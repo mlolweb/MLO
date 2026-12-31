@@ -449,6 +449,7 @@ function ES.MountFrozenOrbToggle(host, adapter, entry)
 	frozenOrbHost = host
 	QueryFrozenOrb()
 	if host._mloOrb then
+		if host.row then host.row:Show() end
 		ES.RefreshFrozenOrbToggle(host, adapter, entry)
 		return
 	end
@@ -543,11 +544,23 @@ function ES.MountFrozenOrbToggle(host, adapter, entry)
 	ES.RefreshFrozenOrbToggle(host, adapter, entry)
 end
 
+function ES.UnmountFrozenOrbToggle(host)
+	if not host then return end
+	if host.row then host.row:Hide() end
+	if frozenOrbHost == host then frozenOrbHost = nil end
+	host.adapter = nil
+	host.entry = nil
+	host.disabled = nil
+end
+
 function ES.RefreshFrozenOrbToggle(host, adapter, entry)
 	if not host or not host._mloOrb then return end
+	if host.entry and host.entry.key and host.entry.key ~= "AutoGreedFrozenOrb" then return end
+	if entry and entry.key and entry.key ~= "AutoGreedFrozenOrb" then return end
 	host.adapter = adapter or host.adapter
 	host.entry = entry or host.entry
 	frozenOrbHost = host
+	if host.row then host.row:Show() end
 	QueryFrozenOrb()
 	local on = false
 	if host.adapter and host.adapter.Get then

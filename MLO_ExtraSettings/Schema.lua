@@ -159,6 +159,9 @@ function ES.BuildSettingsTabs()
 					refresh = function(host, adapter, entry)
 						if ES.RefreshFrozenOrbToggle then ES.RefreshFrozenOrbToggle(host, adapter, entry) end
 					end,
+					teardown = function(host)
+						if ES.UnmountFrozenOrbToggle then ES.UnmountFrozenOrbToggle(host) end
+					end,
 					disabled = function(a) return not a:IsEnabled() end,
 				}),
 			},
