@@ -1,4 +1,4 @@
-﻿# MLO
+# MLO
 
 **A professional feature hub for World of Warcraft 3.3.5a.**
 
@@ -12,7 +12,7 @@ Open it with `/mlo`.
 
 * **Created by:** Sorcher @ Icecrown
 * **Discord:** [Sorcher](https://discord.com/users/1527435740315652380)
-* **Version:** 1.1
+* **Version:** 1.5
 * **Client:** World of Warcraft 3.3.5a (Interface 30300)
 * **Window:** `/mlo`
 
@@ -22,43 +22,40 @@ Open it with `/mlo`.
 
 One window for the feature list, profiles and the minimap button. Turn a feature on and reload to load it.
 
-* **Window.** Accent colour and scale.
+* **Window.** Accent colour, scale and a minimize button. Double-click the title bar to collapse or expand.
 * **Switch.** Enable or disable, then reload.
 * **Profiles.** Shared on the account. Each character picks one.
 * **Load.** A feature that is off is not loaded.
+* **Favorites.** Star a feature to pin it at the top of the sidebar. Drag the favorites to reorder them.
+* **Names.** Rename a feature in the sidebar if you want a shorter label. The original name stays available.
 
-
-
-<p>
-  <img width="849" height="571" alt="MLO hub" src="https://github.com/user-attachments/assets/bc09d29e-7127-4b68-9581-6dfa6ddf8b09" />
-</p>
-
-
+<div style="display: flex; overflow-x: auto; gap: 10px; scroll-snap-type: x mandatory;">
+  <img src="https://github.com/user-attachments/assets/73a17cff-da9d-448f-8c34-cfe8883d1ca3" alt="mlo_1" width="300" style="scroll-snap-align: start;">
+  <img src="https://github.com/user-attachments/assets/59533144-cff6-4b22-baf7-94a2a01c382a" alt="mlo_2" width="300" style="scroll-snap-align: start;">
+</div>
 
 ***
 
-## ICD Tracker
+## Cooldowns
 
-**Internal cooldowns, with a UI that lets you set almost everything.**
+**Internal cooldowns and cooldown text, with a UI that lets you set almost everything.**
 
-Shows proc internal cooldowns on gear and action buttons, plus optional floating icons for trinkets and enchants. Place the icons, pick what they show, and keep the swipe readable in combat.
+Two pages: Internal cds for proc gear, and Actionbars for remaining-time numbers. Place the icons, pick what they show, and keep the numbers readable in combat.
 
-* Cooldown swipes on character-panel gear slots and on action buttons that hold an equipped proc item.
-* Optional coverage for trinket macros, enchants, meta gems and set bonuses.
-* Floating icons you can drag: combat-only, hide when ready, click to use, decimal text, stacks, proc icon and glow.
-* Swipe opacity and countdown text, with a test swipe so you can check the look before a pull.
+* Internal-cooldown swipes on character-panel gear slots, covering trinkets, enchants and meta gems.
+* Floating icons you can drag for trinkets, ring, cloak, weapon enchants, hands, boots and belt: combat-only, hide when ready, click to use, stacks, proc icon and glow.
+* Per-trinket options, a test swipe, and size and position for each icon.
+* Cooldown text on action bars, character gear slots and the floating icons. A minimum duration hides short cooldowns such as the global cooldown.
+* Remaining time on player, target and focus buffs and debuffs, with a blacklist for spells that should stay without a number.
+* Style for the numbers: font, size, outline, finish flash, and separate colours for soon, seconds, minutes and hours.
 
-
-
-<p>
-  <img src="https://github.com/user-attachments/assets/ffb426a3-1853-463b-8f42-34b089e77b4d" width="1042" alt="ICD Tracker">
-</p>
-<p>
-  <a href="https://github.com/user-attachments/assets/52f8a767-d25b-4927-bc56-b8c0c72632b0" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/45b48724-3126-4cb2-a69f-76e94f917c70" width="260" alt="ICD Tracker 1"></a>
-  <a href="https://github.com/user-attachments/assets/ce9b81c0-153b-4558-aaec-37a20881c5ec" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/5aabe275-405d-41d6-8381-b8aa22fd3a7a" width="260" alt="ICD Tracker 3"></a>
-  <a href="https://github.com/user-attachments/assets/9b15cf2f-4ffb-484f-ad2e-12e502d1199f" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/848184ef-d173-4ea1-89ec-df5767a23a36" width="260" alt="ICD Tracker 4"></a>
-  <a href="https://github.com/user-attachments/assets/95e03b27-c169-4805-9f84-41ecd3161c35" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/1d53a048-4973-4911-ba10-53b941ca5280" width="260" alt="ICD Tracker 5"></a>
-</p>
+<div style="display: flex; overflow-x: auto; gap: 10px; scroll-snap-type: x mandatory;">
+  <img src="https://github.com/user-attachments/assets/33a1bd2f-4e18-412e-95c4-f76a70a06c7b" alt="cooldowns_1" width="300" style="scroll-snap-align: start;">
+  <img src="https://github.com/user-attachments/assets/65b8ec65-2d25-4276-bcee-086efa6dc7fc" alt="cooldowns_2" width="300" style="scroll-snap-align: start;">
+  <img src="https://github.com/user-attachments/assets/339c7b68-ccf2-4f18-a309-e13fa7eb5c86" alt="cooldowns_3" width="300" style="scroll-snap-align: start;">
+  <img src="https://github.com/user-attachments/assets/3aafbaf5-df60-4e81-9423-b3086da43b7e" alt="cooldowns_4" width="300" style="scroll-snap-align: start;">
+  <img src="https://github.com/user-attachments/assets/a7a9a343-0569-437f-8fdd-d967583c9e9c" alt="cooldowns_5" width="300" style="scroll-snap-align: start;">
+</div>
 
 ***
 
@@ -70,23 +67,16 @@ Hides gold, boost and recruiting spam, duplicate lines, chosen languages and pla
 
 * Global filter list plus named chat buttons (grey hides, green shows), each with its own rules and channel scope.
 * Smart matching that folds colour codes, spacing tricks and lookalike letters before it decides.
-* Language filters with their own channel lists. Languages that share the English alphabet hide a line only when two or more of their words match, so one greeting stays visible.
+* Language filters with their own channel lists: Russian, Bulgarian, French, Hungarian, Lithuanian, Iranian, Turkish, Czech / Slovak, and Latin. Languages that share the English alphabet hide a line only when two or more of their words match, so one greeting stays visible.
 * Soft-ignore list shared by the account, separate from Blizzard’s ignore. Shift-click a name in chat while the Ignore tab is open to fill it in.
 * Duplicate throttle, tools to test a line, and session plus all-time stats.
 
-
-
-<p>
-  <img src="https://github.com/user-attachments/assets/16ce2b47-1cf4-4d1b-8dd7-ba760cbc552e" width="1042" alt="Chat Filter">
-</p>
-<p>
-  <a href="https://github.com/user-attachments/assets/eef48eff-0694-4fb8-b516-abe215851bb2" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/37f3b505-94e5-481b-ada0-21873fc2eb42" width="260" alt="Chat Filter 1"></a>
-  <a href="https://github.com/user-attachments/assets/8b2b452c-5c03-4cb4-8ff5-3c80c7597e3d" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/11638084-ef6f-4268-929a-80ff1058a98d" width="260" alt="Chat Filter 3"></a>
-  <a href="https://github.com/user-attachments/assets/992c7d27-895f-49b6-bea3-ac26022971e2" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/6fc0f76f-c925-425b-a503-7989fd7d2e10" width="260" alt="Chat Filter 4"></a>
-  <a href="https://github.com/user-attachments/assets/3acd4be4-5a94-41b7-8d40-01356499f429" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/cf06a023-ab51-40a9-9582-0977207ceadd" width="260" alt="Chat Filter 5"></a>
-</p>
-
-_The "Languages" image is not showing all languages available._
+<div style="display: flex; overflow-x: auto; gap: 10px; scroll-snap-type: x mandatory;">
+  <img src="https://github.com/user-attachments/assets/c2a4bdd9-4b77-480e-8c42-bf39f9d93a21" alt="chatfilter_1" width="300" style="scroll-snap-align: start;">
+  <img src="https://github.com/user-attachments/assets/f79ca821-d1c3-4fef-969b-b4d7c0514980" alt="chatfilter_2" width="300" style="scroll-snap-align: start;">
+  <img src="https://github.com/user-attachments/assets/c1248b89-7299-4fc4-a2fc-63b08b8177de" alt="chatfilter_3" width="300" style="scroll-snap-align: start;">
+  <img src="https://github.com/user-attachments/assets/c88aff74-1668-41e7-a303-77665b4d0c97" alt="chatfilter_4" width="300" style="scroll-snap-align: start;">
+</div>
 
 ***
 
@@ -104,16 +94,16 @@ Inspired by Leatrix Plus for 3.3.5, then rebuilt inside MLO. The feature is smal
 * **Frames** — move and scale player, target, focus, buffs and the quest tracker, with class colours.
 * **System** — camera zoom, viewport bars, weather, faster loot and a few client toggles.
 
-
-
-<p>
-  <img src="https://github.com/user-attachments/assets/41fa8bd4-46b7-47f9-9334-a8665ae5a1de" width="1042" alt="Extra Settings">
-</p>
-<p>
-  <a href="https://github.com/user-attachments/assets/43101ba1-4b75-4aec-8920-a94f75002029" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/0e066a9e-22c2-4181-b77b-305021386754" width="260" alt="Extra Settings 1"></a>
-  <a href="https://github.com/user-attachments/assets/647f5739-a78c-43ad-92e3-925f3102722c" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/0c3cab71-c73c-44d9-9eb1-72ffc204e08e" width="260" alt="Extra Settings 2"></a>
-  <a href="https://github.com/user-attachments/assets/300e1bd9-8711-49f7-ba32-fd6efcc64878" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/c485fef6-6565-4285-9ea6-70fa71db7ae2" width="260" alt="Extra Settings 4"></a>
-</p>
+<div style="display: flex; overflow-x: auto; gap: 10px; scroll-snap-type: x mandatory;">
+  <img src="https://github.com/user-attachments/assets/cca7ff15-0d6e-4f61-aecf-0984acc2f726" alt="extrasettings_1" width="300" style="scroll-snap-align: start;">
+  <img src="https://github.com/user-attachments/assets/cbe0233c-9e6d-42cf-a096-df1c83cf67b9" alt="extrasettings_2" width="300" style="scroll-snap-align: start;">
+  <img src="https://github.com/user-attachments/assets/07995677-fad3-40e8-8512-ada04d67aee7" alt="extrasettings_3" width="300" style="scroll-snap-align: start;">
+  <img src="https://github.com/user-attachments/assets/3a555dc2-4e82-4563-a822-f9ed3c738173" alt="extrasettings_4" width="300" style="scroll-snap-align: start;">
+  <img src="https://github.com/user-attachments/assets/d433fa5b-f1b7-4640-82f5-b4e51957f298" alt="extrasettings_5" width="300" style="scroll-snap-align: start;">
+  <img src="https://github.com/user-attachments/assets/6198123e-e945-4da5-b60a-b08b78cec015" alt="extrasettings_6" width="300" style="scroll-snap-align: start;">
+  <img src="https://github.com/user-attachments/assets/14c76c30-7ff9-48de-9ccc-f7540fabd7d6" alt="extrasettings_7" width="300" style="scroll-snap-align: start;">
+  <img src="https://github.com/user-attachments/assets/1d3d2030-f4f2-4b6b-8f30-f18f37f63849" alt="extrasettings_8" width="300" style="scroll-snap-align: start;">
+</div>
 
 ***
 
@@ -128,16 +118,10 @@ Blizzard plates drift and scale badly between a close camera and a far one. This
 * Class icons, with size and a choice to show them on enemies.
 * Talent text for your friendly target and the friendly unit under the mouse: talent points (such as 0/57/0) or the specialization name.
 
-
-
-<p>
-  <img src="https://github.com/user-attachments/assets/e8f94334-b379-4ba0-9172-f6e68776a1ef" width="1042" alt="Nameplates">
-</p>
-<p>
-  <a href="https://github.com/user-attachments/assets/0cfa8bb8-62dc-4978-8b08-4251e6622e9e" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/2265b33c-4ca6-4c4a-bfd8-2fb1e7332311" width="260" alt="Nameplates 1"></a>
-  <a href="https://github.com/user-attachments/assets/5fd2a4db-8525-47d3-b1ca-43532def5aec" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/0159d5c3-dc88-4aab-bf47-966b915a462e" width="260" alt="Nameplates 2"></a>
-  <a href="https://github.com/user-attachments/assets/492ca7c1-75cf-4bf7-8509-7dfcbd1831e5" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/5ee4c321-69c3-4ef7-8215-331c5f60c61e" width="260" alt="Nameplates 4"></a>
-</p>
+<div style="display: flex; overflow-x: auto; gap: 10px; scroll-snap-type: x mandatory;">
+  <img src="https://github.com/user-attachments/assets/c4623131-a268-4497-b457-c5de4c3fbb93" alt="nameplates_1" width="300" style="scroll-snap-align: start;">
+  <img src="https://github.com/user-attachments/assets/a0f128f5-fb24-496c-8352-4a5a3a2a68c2" alt="nameplates_2" width="300" style="scroll-snap-align: start;">
+</div>
 
 ***
 
@@ -153,16 +137,10 @@ Inspired by PlateBuffs, then rebuilt inside MLO. Aura icons sit on the plate so 
 * Anchor, offset, icons per row and max rows, with a test mode while you set the layout.
 * A spell list: add a spell by name or ID, set its icon size, and choose Always, Mine only, Never, Only Friend, or Only Enemy.
 
-
-
-<p>
-  <img src="https://github.com/user-attachments/assets/596877c0-c1a6-43c3-b35e-445509f95b65" width="1042" alt="PlateBuffs">
-</p>
-<p>
-  <a href="https://github.com/user-attachments/assets/f27963e7-d437-4258-8581-bf8924d80eba" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/293d19fa-6912-4cb0-a414-05fb06b13707" width="260" alt="PlateBuffs 2"></a>
-  <a href="https://github.com/user-attachments/assets/1ebdec08-a30e-4937-b9ed-a6437f6fd6ed" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/aa19b8b7-fa30-4b83-87dd-72a05769c918" width="260" alt="PlateBuffs 3"></a>
-  <a href="https://github.com/user-attachments/assets/87fc0d64-d5a8-44d6-92f6-0e0c552f0aae" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/a7cc8699-075f-4d29-b90e-607e729d6fe2" width="260" alt="PlateBuffs 4"></a>
-</p>
+<div style="display: flex; overflow-x: auto; gap: 10px; scroll-snap-type: x mandatory;">
+  <img src="https://github.com/user-attachments/assets/dea75976-8460-4a51-a587-4c3e66e45058" alt="platebuffs_1" width="300" style="scroll-snap-align: start;">
+  <img src="https://github.com/user-attachments/assets/d954bfed-558a-45fc-bf02-ee9478a04b3c" alt="platebuffs_2" width="300" style="scroll-snap-align: start;">
+</div>
 
 ***
 
@@ -176,11 +154,9 @@ Same job as SnowfallKeyPress, rebuilt for less overhead and a clearer setup. Pic
 * Lighter than SnowfallKeyPress: less work while you play.
 * Key list edited in MLO, stored in your profile.
 
-
-
-<p>
-  <img src="https://github.com/user-attachments/assets/1fc9c57c-938e-4629-90cd-5ac9774806d9" width="1042" alt="Faster Key Press">
-</p>
+<div style="display: flex; overflow-x: auto; gap: 10px; scroll-snap-type: x mandatory;">
+  <img src="https://github.com/user-attachments/assets/1025fc9b-0de0-4143-8796-b3b6ebff5330" alt="fasterkeys_1" width="300" style="scroll-snap-align: start;">
+</div>
 
 ***
 
@@ -195,13 +171,11 @@ Inspired by InterruptBar, then rewritten to avoid its bugs and to do less work. 
 * Lock, drag and a test mode so you can preview the layout.
 * A spell list where you add spells and enable or disable each one.
 
-
-
-<p>
-  <a href="https://github.com/user-attachments/assets/7c5fa72e-5ff9-48e1-bab3-3ef1721c56f1" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/f55467fc-10c8-4303-829c-4780723177f2" width="260" alt="Interrupt Bar 1"></a>
-  <a href="https://github.com/user-attachments/assets/89f10369-6458-49b6-829e-2759a0af7fab" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/b6b2e2ce-5a02-4d21-9bf3-fc44907985a5" width="260" alt="Interrupt Bar 2"></a>
-  <a href="https://github.com/user-attachments/assets/2f3e208b-7b78-42c5-8821-5cf85eb029b8" target="_blank" rel="noopener noreferrer"><img src="https://github.com/user-attachments/assets/a93746e2-ff07-4ef1-b1ce-7e1bf7b79bd9" width="260" alt="Interrupt Bar 3"></a>
-</p>
+<div style="display: flex; overflow-x: auto; gap: 10px; scroll-snap-type: x mandatory;">
+  <img src="https://github.com/user-attachments/assets/b6767035-92b1-4f82-89e0-618908a63fe3" alt="interruptbar_1" width="300" style="scroll-snap-align: start;">
+  <img src="https://github.com/user-attachments/assets/567d0c5e-ea92-46f1-87a3-e7b3072ab37d" alt="interruptbar_2" width="300" style="scroll-snap-align: start;">
+  <img src="https://github.com/user-attachments/assets/fa4ab129-ed87-447e-819e-e02f8824987a" alt="interruptbar_3" width="300" style="scroll-snap-align: start;">
+</div>
 
 ***
 
@@ -218,6 +192,31 @@ The circular border around a pulsing totem, such as Tremor Totem, counts down to
 * Show default border: keep the normal rim and draw the countdown on top of it.
 * Totems to track: turn each pulsing totem on or off. All are on by default.
 * Non-shaman characters see a short class notice instead of settings.
+
+<div style="display: flex; overflow-x: auto; gap: 10px; scroll-snap-type: x mandatory;">
+  <img src="https://github.com/user-attachments/assets/d532d0db-c988-4113-b6da-a7d509d30745" alt="totembar_1" width="300" style="scroll-snap-align: start;">
+</div>
+
+***
+
+## UI & Talents Swap
+
+**Save action bars and talent builds, then restore them when you need them.**
+
+Action-bar profiles and talent profiles are stored separately, shared by every character of the same class. Restoring bars only works out of combat. Applying a talent build fills the preview after a full talent reset; you click Learn in the talent window to use it.
+
+* Save, rename, restore and delete named action-bar profiles. Restore puts back the highest known spell rank, items, macros, companions and equipment sets. Items must be in your bags. Key bindings are not saved.
+* Recreate missing macros is on by default.
+* If ActionBarSaver is installed, enabling this feature imports those profiles once.
+* Save the active spec as a named talent build after it is fully learned. Glyphs are not saved.
+* After a talent reset, Apply fills the preview. Import a calculator or MLO export string, or export the selected profile.
+* Action-bar names and talent names are independent, so the same name can exist on both tabs.
+
+<div style="display: flex; overflow-x: auto; gap: 10px; scroll-snap-type: x mandatory;">
+  <img src="https://github.com/user-attachments/assets/e2345ad1-d1a2-4174-95fd-907e22442010" alt="uits_1" width="300" style="scroll-snap-align: start;">
+  <img src="https://github.com/user-attachments/assets/63501cd5-7b80-4d26-972e-538600f18153" alt="uits_2" width="300" style="scroll-snap-align: start;">
+  <img src="https://github.com/user-attachments/assets/13f70d1d-0fcf-4472-8be9-5aa544f3d69e" alt="uits_3" width="300" style="scroll-snap-align: start;">
+</div>
 
 ***
 
@@ -237,12 +236,14 @@ If another addon already does that job, MLO detects the conflict and asks you to
 | --- | --- |
 | `/mlo` | Open or close the window |
 | `/mlo help` | List commands |
-| `/mlo settings` | Open general settings |
+| `/mlo about` or `/mlo settings` | Open general settings |
 | `/mlo profiles` | Open profiles |
 | `/mlo enable <feature>` | Enable a feature (reload to apply) |
 | `/mlo disable <feature>` | Disable a feature (reload to apply) |
+| `/mlo reset [feature]` | Reset a feature, or the whole profile |
+| `/mlo minimap` | Show or hide the minimap button |
 | `/mlo version` | Show the version |
 
-Feature ids: `chatfilter`, `extrasettings`, `icdtracker`, `fasterkeypress`, `interruptbar`, `nameplates`, `platebuffs`, `totembar`.
+Feature ids: `chatfilter`, `extrasettings`, `icdtracker` (Cooldowns), `fasterkeypress`, `interruptbar`, `nameplates`, `platebuffs`, `totembar`, `uitswap`.
 
 Created by Sorcher @ Icecrown.
