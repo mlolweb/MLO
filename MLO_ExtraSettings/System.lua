@@ -12,17 +12,34 @@ ES.RegisterModule("System", M)
 
 local lootTicker
 local lootMute = false
+local lootMuteUntil = 0
 local lootMuteHooked = false
+local lootTried = {}
+local origErrOnEvent
 local viewport
 local hooksReady = false
 local savedCVars = {} -- key -> value before we changed it
 local platesSaved
+local LOOT_MUTE_GRACE = 1
 
 local function P() return ES.Plugin() end
 
+local function Now()
+	if type(GetTime) == "function" then return GetTime() end
+	return 0
+end
+
+local function LootMuteActive()
+	if lootMute then return true end
+	return lootMuteUntil > 0 and Now() < lootMuteUntil
+end
+
 local function StopLoot()
 	if lootTicker then lootTicker:Cancel(); lootTicker = nil end
-	lootMute = false
+	if lootMute then
+		lootMute = false
+		lootMuteUntil = Now() + LOOT_MUTE_GRACE
+	end
 end
 
 local function IsAlreadyLooted(msg)
@@ -33,13 +50,41 @@ local function IsAlreadyLooted(msg)
 	return string.find(low, "already looted", 1, true) ~= nil
 end
 
+local function ShouldHideLootError(event, msg)
+	if not LootMuteActive() then return false end
+	if event and event ~= "UI_ERROR_MESSAGE" and event ~= "UI_INFO_MESSAGE" then return false end
+	return IsAlreadyLooted(msg)
+end
+
+-- 3.3.5 shows these through UIErrorsFrame OnEvent. Replacing AddMessage alone
+-- does not catch that path, and the error can arrive after the loot window closes.
 local function HookLootMute()
-	if lootMuteHooked or not UIErrorsFrame or type(UIErrorsFrame.AddMessage) ~= "function" then return end
+	if lootMuteHooked or not UIErrorsFrame then return end
 	lootMuteHooked = true
-	local orig = UIErrorsFrame.AddMessage
-	UIErrorsFrame.AddMessage = function(self, msg, ...)
-		if lootMute and IsAlreadyLooted(msg) then return end
-		return orig(self, msg, ...)
+	if UIErrorsFrame.GetScript then
+		origErrOnEvent = UIErrorsFrame:GetScript("OnEvent")
+	end
+	if UIErrorsFrame.SetScript then
+		UIErrorsFrame:SetScript("OnEvent", function(self, event, msg, ...)
+			if ShouldHideLootError(event, msg) then return end
+			if origErrOnEvent then
+				return origErrOnEvent(self, event, msg, ...)
+			end
+			if type(self.AddMessage) == "function" and type(msg) == "string" then
+				if event == "UI_INFO_MESSAGE" then
+					self:AddMessage(msg, 1, 1, 0)
+				else
+					self:AddMessage(msg, 1, 0.1, 0.1)
+				end
+			end
+		end)
+	end
+	if type(UIErrorsFrame.AddMessage) == "function" then
+		local origAdd = UIErrorsFrame.AddMessage
+		UIErrorsFrame.AddMessage = function(self, msg, ...)
+			if LootMuteActive() and IsAlreadyLooted(msg) then return end
+			return origAdd(self, msg, ...)
+		end
 	end
 end
 
@@ -158,18 +203,23 @@ local function OnLootOpened()
 	StopLoot()
 	HookLootMute()
 	lootMute = true
+	lootMuteUntil = 0
+	wipe(lootTried)
 	local plug = P()
 	local n = 0
 	lootTicker = Timers.New(plug, 0, function(t)
 		n = n + 1
 		if n > 50 or not LootFrame or not LootFrame:IsShown() then
 			t:Cancel(); lootTicker = nil
-			lootMute = false
+			StopLoot()
 			return
 		end
 		local i
 		for i = GetNumLootItems(), 1, -1 do
-			if SlotHasLoot(i) then
+			-- Slot info can stay filled until the server ack, so retrying LootSlot
+			-- is what prints "Already looted".
+			if not lootTried[i] and SlotHasLoot(i) then
+				lootTried[i] = true
 				LootSlot(i)
 			end
 		end

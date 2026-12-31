@@ -130,6 +130,31 @@ local catalog = {
 		defaultEnabled = false,
 		conflicts = { "ActionBarSaver" },
 	},
+	{
+		id = "bags",
+		addon = "MLO_Bags",
+		name = "Bags",
+		category = "Interface",
+		desc = "Original blizzard bag UI enhanced with search filtering & options to organize inventory.",
+		icon = "Interface\\Icons\\INV_Misc_Bag_10",
+		defaultEnabled = false,
+		conflicts = {
+			"ArkInventory",
+			"Bagnon",
+			"BankStack",
+			"OmniInventory",
+			"RatStash",
+			"Bagshui",
+			"AdiBags",
+			"UnifiedBags335",
+			"BigBag",
+			"ZBagTools",
+			"LanceBags",
+			"Combuctor",
+			"BaudBag",
+			"ElvUI",
+		},
+	},
 }
 
 local byId = {}
