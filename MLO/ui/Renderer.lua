@@ -9,7 +9,8 @@ ns.Renderer = R
 local C = T.colors
 local type, ipairs, max = type, ipairs, math.max
 
-local PAD, GAP, HALF_GAP, EXPAND_PAD = 18, 10, 16, 8
+local PAD, GAP, HALF_GAP, EXPAND_PAD, NESTED_INDENT = 18, 10, 16, 8, 22
+local NESTED_RIGHT = 11
 local MEDIA = "Interface\\AddOns\\MLO\\media\\"
 local STAR_ICON = MEDIA .. "icon-star"
 local STAR_FILL = MEDIA .. "icon-star-fill"
@@ -142,10 +143,13 @@ function R.SetActiveTabId(adapterOrId, tabId)
 	end
 end
 
+local EXPAND_BORDER = { 12 / 255, 12 / 255, 12 / 255, 1 }
+
 local function HideExpandBgs()
 	local i
 	for i = 1, #expandBgs do
 		expandBgs[i]:Hide()
+		if expandBgs[i].edge then expandBgs[i].edge:Hide() end
 	end
 end
 
@@ -158,9 +162,39 @@ local function AcquireExpandBg(index)
 		bg:SetTexture(T.WHITE)
 		local c = C.sidebar
 		bg:SetVertexColor(c[1], c[2], c[3], c[4] or 1)
+		bg.edge = child:CreateTexture(nil, "BORDER")
+		bg.edge:SetTexture(T.WHITE)
+		bg.edge:SetVertexColor(EXPAND_BORDER[1], EXPAND_BORDER[2], EXPAND_BORDER[3], EXPAND_BORDER[4])
+		bg.edge:SetHeight(1)
 		expandBgs[index] = bg
 	end
 	return bg
+end
+
+local function SettingIndent(e)
+	local indent = tonumber(e and e.indent) or 0
+	if indent < 0 then indent = 0 end
+	-- Nested expand rows use the same left inset as Chat Filter language channels.
+	if indent == 0 and e and e.expandParent then
+		indent = NESTED_INDENT
+	end
+	return indent
+end
+
+local function SettingBaseWidth(e, pageW, parentWidths)
+	if e and e.expandParent and parentWidths and type(parentWidths[e.expandParent]) == "number" then
+		return parentWidths[e.expandParent]
+	end
+	return pageW
+end
+
+local function SettingInnerWidth(e, pageW, parentWidths)
+	local indent = SettingIndent(e)
+	local inner = SettingBaseWidth(e, pageW, parentWidths) - indent
+	if e and e.expandParent then
+		inner = inner - NESTED_RIGHT
+	end
+	return indent, max(inner, 80)
 end
 
 -- Scroll so topWidget is visible; if lastWidget is set, prefer keeping the whole band in view.
@@ -368,10 +402,6 @@ function R.ScrollBy(delta)
 	bar:SetValue(v)
 end
 
-local function FullChildWidth()
-	return max(pane.scroll:GetWidth() or 500, 200)
-end
-
 local function ReleaseAll()
 	for i = #active, 1, -1 do
 		W.Release(active[i].widget)
@@ -520,7 +550,6 @@ function R.Layout()
 	local width = ContentWidth()
 	local nestedPad = NestedPad()
 	local pageW = max(width - nestedPad, 80)
-	local fullW = FullChildWidth()
 	local alertH = AlertHeight(width)
 	header.title:ClearAllPoints()
 	header.title:SetPoint("TOPLEFT", child, "TOPLEFT", PAD, -(PAD + alertH))
@@ -639,10 +668,16 @@ function R.Layout()
 	local rowBottom = 0
 	local widgetY = {} -- index -> top y in container
 	local widgetH = {}
+	local widgetX = {}
+	local parentWidths = {}
+	local i
+	for i, rec in ipairs(active) do
+		if rec.entry and rec.entry.key and rec.widget then
+			parentWidths[rec.entry.key] = rec.widget:GetWidth() or pageW
+		end
+	end
 	local function RowMetrics(e)
-		local indent = tonumber(e.indent) or 0
-		if indent < 0 then indent = 0 end
-		local inner = max(pageW - indent, 80)
+		local indent, inner = SettingInnerWidth(e, pageW, parentWidths)
 		local innerHalf = (inner - HALF_GAP) / 2
 		return indent, innerHalf
 	end
@@ -658,6 +693,7 @@ function R.Layout()
 		if isHalf and col == 1 then
 			w:ClearAllPoints()
 			w:SetPoint("TOPLEFT", container, "TOPLEFT", indent + innerHalf + HALF_GAP, -y)
+			widgetX[i] = indent + innerHalf + HALF_GAP
 			widgetY[i] = y
 			rowH = max(rowH, W.Measure(w))
 			widgetH[i] = rowH
@@ -671,6 +707,7 @@ function R.Layout()
 			if topPad > 0 then y = y + topPad end
 			w:ClearAllPoints()
 			w:SetPoint("TOPLEFT", container, "TOPLEFT", indent, -y)
+			widgetX[i] = indent
 			widgetY[i] = y
 			local h = W.Measure(w)
 			widgetH[i] = h
@@ -686,10 +723,9 @@ function R.Layout()
 	if col == 1 then CloseHalfRow() end
 	container:SetHeight(max(y, 1))
 
-	-- Expand groups: sidebar-coloured bands full scroll-child width (padding, not margin)
+	-- Expand groups: sidebar-coloured bands the same width as the parent setting
 	HideExpandBgs()
 	local groups, orderKeys = {}, {}
-	local i
 	for i, rec in ipairs(active) do
 		local key = rec.entry and rec.entry.expandParent
 		if key then
@@ -718,9 +754,13 @@ function R.Layout()
 	end
 	local belowLine = ((tabBar:IsShown() or (nestedTabBar and nestedTabBar:IsShown())) and (tabH + belowGap) or 14)
 	pane:SetContentHeight(PAD + titleH + dh + 10 + 1 + belowLine + y + PAD)
-	-- child width is final after SetContentHeight/Update
-	local childW = max(child:GetWidth() or fullW, fullW)
 
+	local parentIndex = {}
+	for i, rec in ipairs(active) do
+		if rec.entry and rec.entry.key then
+			parentIndex[rec.entry.key] = i
+		end
+	end
 	local bi = 0
 	for _, key in ipairs(orderKeys) do
 		local g = groups[key]
@@ -728,12 +768,25 @@ function R.Layout()
 		local bg = AcquireExpandBg(bi)
 		local h = (g.bottom - g.top) + EXPAND_PAD * 2
 		local yOff = -(g.top - EXPAND_PAD)
+		local xOff = 0
+		local bandW = pageW
+		local pi = parentIndex[key]
+		if pi then
+			xOff = widgetX[pi] or 0
+			bandW = (active[pi].widget and active[pi].widget:GetWidth()) or pageW
+		end
 		bg:ClearAllPoints()
-		-- Full content width (inset is padding on the rows, not a gap beside the band)
-		bg:SetPoint("TOPLEFT", container, "TOPLEFT", -PAD, yOff)
-		bg:SetWidth(childW)
+		bg:SetPoint("TOPLEFT", container, "TOPLEFT", xOff, yOff)
+		bg:SetWidth(max(bandW, 1))
 		bg:SetHeight(max(h, 1))
 		bg:Show()
+		if bg.edge then
+			bg.edge:ClearAllPoints()
+			bg.edge:SetPoint("TOPLEFT", bg, "TOPLEFT", 0, 0)
+			bg.edge:SetPoint("TOPRIGHT", bg, "TOPRIGHT", 0, 0)
+			bg.edge:SetHeight(1)
+			bg.edge:Show()
+		end
 	end
 
 	-- Remember expand/entry scroll targets (applied after layout settles in Render)
@@ -823,6 +876,7 @@ function R.Render(adapter, keepScroll)
 			nestedTabBar:Hide()
 		end
 	end
+	local parentWidths = {}
 	for _, e in ipairs(settings) do
 		if type(e) == "table" then
 			local hidden = U.Eval(e.hidden, adapter) and true or false
@@ -830,14 +884,14 @@ function R.Render(adapter, keepScroll)
 			if not hidden then
 				local kind = e.type
 				if W.Types[kind] then
-					local indent = tonumber(e.indent) or 0
-					if indent < 0 then indent = 0 end
-					local inner = max(width - indent, 80)
+					local indent, inner = SettingInnerWidth(e, width, parentWidths)
 					local innerHalf = (inner - HALF_GAP) / 2
 					local isHalf = e.width == "half" and kind ~= "header" and kind ~= "description" and kind ~= "linktext" and kind ~= "custom"
-					local w = W.Acquire(kind, container, e, adapter, isHalf and innerHalf or inner)
+					local useW = isHalf and innerHalf or inner
+					local w = W.Acquire(kind, container, e, adapter, useW)
 					W.Refresh(w)
 					active[#active + 1] = { widget = w, entry = e }
+					if e.key then parentWidths[e.key] = useW end
 				else
 					U.ErrorHandler("MLO: unknown settings type '" .. tostring(kind) .. "' in " .. tostring(adapter.id))
 				end

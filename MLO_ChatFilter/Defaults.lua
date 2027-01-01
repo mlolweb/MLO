@@ -10,15 +10,16 @@ ns.ChatFilter = CF
 local lower, gsub, floor = string.lower, string.gsub, math.floor
 
 CF.OLD_DEFAULT_TEXT = "LOD+boost, warmane+trade, is+recruiting, guild+latina"
-CF.DEFAULT_TEXT = "LOD+boost, warmane+trade, is+recruiting, guild+latina, WTS+BOOSTING, WTB+GREEN, BANE+BOOST"
-CF.TEXT_DEFAULTS_VERSION = 1
+CF.PREV_DEFAULT_TEXT = "LOD+boost, warmane+trade, is+recruiting, guild+latina, WTS+BOOSTING, WTB+GREEN, BANE+BOOST"
+CF.DEFAULT_TEXT = "LOD+boost, warmane+trade, is+recruiting, guild+latina, guild+recruiting, new+guild+recruiting, new+guild+members, WTS+gold, WTB+gold, selling+gold, sell+gold, cheap+gold, gold+sale, gold+http, www+, .com+gold, WTS+account, WTB+account, selling+account, account+sell, sell+account, account+sale, powerlevel+gold, WTS+powerlevel, powerleveling, WTS+boost, WTS+BOOSTING, cheap+boost, WTB+GREEN, BANE+BOOST"
+CF.TEXT_DEFAULTS_VERSION = 2
 CF.DEFAULT_WINDOW = 5
 CF.MAX_WINDOW = 30
 CF.MAX_CHANNELS = 12
 CF.LOG_SIZE = 50
 
 -- Bump when shipped button filters change. Matching saved buttons (by name) are updated once.
-CF.FILTER_DEFAULTS_VERSION = 3
+CF.FILTER_DEFAULTS_VERSION = 5
 
 -- Numbered forms are whole-word so "Flowers 10g" or "healers 10 man" are not hidden by "rs 10".
 CF.DEFAULT_FILTERS = {
@@ -28,7 +29,7 @@ CF.DEFAULT_FILTERS = {
 	["toc"] = "=toc10, =toc25, =togc10, =togc25, =toc 10, =toc 25, =togc 10, =togc 25, =toc(10), =toc(25), =togc(10), =togc(25), =toc (10), =toc (25), =togc (10), =togc (25)",
 	["voa"] = "=voa10, =voa25, =voa 10, =voa 25, =voa(10), =voa(25), =voa (10), =voa (25), =voa-10, =voa-25, =woa10, =woa25, =woa 10, =woa 25, =woa(10), =woa(25), =woa (10), =woa (25), =woa-10, =woa-25",
 	["guild"] = "guild+latina, guild+dkp, guilde+discord, guild+apply+discord,gildia+discord, pve+guild+RUS, pve+guild, Berserk+recruiting, build+legends, heroic+incentives, BwWWRmz2hX",
-	["chartrade"] = "WTB + warrior|paladin|hunter|rogue|priest|death knight|shaman|mage|warlock|druid|war|warr|pally|hunt|rog|priest|dk|shammy|mage|lock,, WTS + warrior|paladin|hunter|rogue|priest|death knight|shaman|mage|warlock|druid|war|warr|pally|hunt|rog|priest|dk|shammy|mage|lock,, WTB|WTS + BIS, Wts+Fwar, Penum+Gloren",
+	["chartrade"] = "WTB + warrior|paladin|hunter|rogue|rouge|priest|death knight|shaman|mage|warlock|druid|war|warr|pally|hunt|rog|priest|dk|shammy|mage|lock|ret, WTS + warrior|paladin|hunter|rogue|rouge|priest|death knight|shaman|mage|warlock|druid|war|warr|pally|hunt|rog|priest|dk|shammy|mage|lock|ret, WTB + human|hum|dwarf|dwar|dwf|gnome|gnom|night elf|nightelf|nelf|ne|draenei|draen|drae|orc|undead|ud|forsaken|fors|tauren|taur|troll|trol|blood elf|bloodelf|belf, WTS + human|hum|dwarf|dwar|dwf|gnome|gnom|night elf|nightelf|nelf|ne|draenei|draen|drae|orc|undead|ud|forsaken|fors|tauren|taur|troll|trol|blood elf|bloodelf|belf, WTB|WTS + BIS, Wts+Fwar, Penum+Gloren",
 }
 
 -- Defaults shipped before ChatFilterX 2.1.0 (upgrade only when text matches exactly).
@@ -133,25 +134,52 @@ function CF.SyncDefaultButtonFilters(db)
 	db.filterDefaultsVersion = CF.FILTER_DEFAULTS_VERSION
 end
 
--- Once per TEXT_DEFAULTS_VERSION: refresh the shipped global list when it is still the old default,
--- otherwise append any new shipped rules that are not already present.
+local function SplitRules(text)
+	local out = {}
+	for entry in string.gmatch(tostring(text or "") .. ",", "([^,]*),") do
+		local rule = Trim(entry)
+		if rule ~= "" then out[#out + 1] = rule end
+	end
+	return out
+end
+
+local function JoinRules(list)
+	return table.concat(list, ", ")
+end
+
+local function HasRule(list, rule)
+	local want = lower(rule)
+	local i
+	for i = 1, #list do
+		if lower(list[i]) == want then return true end
+	end
+	return false
+end
+
+-- Once per TEXT_DEFAULTS_VERSION: refresh the shipped global list when it is still an old default,
+-- otherwise tighten weak rules and append any new shipped rules that are not already present.
 function CF.SyncDefaultGlobalText(db)
 	if type(db) ~= "table" then return end
 	local ver = tonumber(db.textDefaultsVersion) or 0
 	if ver >= CF.TEXT_DEFAULTS_VERSION then return end
 	local text = db.text
-	if type(text) ~= "string" or text == "" or text == CF.OLD_DEFAULT_TEXT then
+	if type(text) ~= "string" or text == "" or text == CF.OLD_DEFAULT_TEXT or text == CF.PREV_DEFAULT_TEXT then
 		db.text = CF.DEFAULT_TEXT
 	else
-		local extra = { "WTS+BOOSTING", "WTB+GREEN", "BANE+BOOST" }
+		local list = SplitRules(text)
 		local i
-		for i = 1, #extra do
-			local rule = extra[i]
-			if not string.find(text, rule, 1, true) then
-				text = text .. ", " .. rule
+		for i = 1, #list do
+			if lower(list[i]) == "new+guild" then
+				list[i] = "new+guild+recruiting"
 			end
 		end
-		db.text = text
+		local shipped = SplitRules(CF.DEFAULT_TEXT)
+		for i = 1, #shipped do
+			if not HasRule(list, shipped[i]) then
+				list[#list + 1] = shipped[i]
+			end
+		end
+		db.text = JoinRules(list)
 	end
 	db.textDefaultsVersion = CF.TEXT_DEFAULTS_VERSION
 end

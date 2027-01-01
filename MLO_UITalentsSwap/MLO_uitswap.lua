@@ -203,6 +203,15 @@ TryLinkedBarSwap = function()
 		return
 	end
 	pendingCombat = false
+	if not incompleteRetry then
+		local active = UTS.Store.GetActive and UTS.Store.GetActive() or ""
+		if type(active) == "string" and active ~= "" and UTS.Store.Get and UTS.Store.Get(active) then
+			local savedOk = UTS.Bars.SaveProfile(active)
+			if not savedOk then
+				return
+			end
+		end
+	end
 	local ok, result = UTS.Bars.RestoreProfile(bar)
 	if not ok then
 		if InCombat() then

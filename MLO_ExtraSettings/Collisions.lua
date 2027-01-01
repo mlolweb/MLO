@@ -234,6 +234,7 @@ local MAP = {
 	},
 	EnhanceProfessions = {
 		{ addon = "MoveAnything", feature = "TradeSkillFrame" },
+		{ addon = "ElvUI", feature = "Skin.tradeskill" },
 	},
 	ShowVolume = {
 		{ addon = "ElvUI", feature = "Skins" },

@@ -241,8 +241,10 @@ local function CompileAlt(alt)
 	end
 	alt = lower(alt)
 	if alt == "" then return nil end
-	if not whole and #alt <= 3 and find(alt, "^%w+$") then whole = true end
 	local norm = Normalize(alt)
+	if not whole and #alt <= 3 and find(alt, "^%w+$") then whole = true end
+	-- ".com" folds to "com"; substring "com" would also hit become / welcome.
+	if not whole and norm ~= "" and norm ~= alt then whole = true end
 	local a = { raw = alt, norm = norm, whole = whole }
 	if whole then
 		a.rawPat = WordPattern(alt)

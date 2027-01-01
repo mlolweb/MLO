@@ -167,45 +167,756 @@ local function ApplyTooltip()
 end
 
 ---------------------------------------------------------------------------
--- Quest log levels
+-- Quest log
 ---------------------------------------------------------------------------
+-- 3.3.5a quest titles are HybridScroll buttons on QuestLogScrollFrame, not QuestLogTitleN.
 local questHooked
-local function ApplyQuestLog()
-	if not ES.Get("EnhanceQuestLog") then return end
-	if questHooked then return end
-	questHooked = true
-	hooksecurefunc("QuestLog_Update", function()
-		if not ES.IsRunning() or not ES.Get("EnhanceQuestLog") or not ES.Get("EnhanceQuestLevels") then return end
-		local i
-		for i = 1, QUESTS_DISPLAYED or 22 do
-			local title = _G["QuestLogTitle" .. i]
-			local qi = title and title:GetID()
-			if qi and qi > 0 then
-				local questTitle, level = GetQuestLogTitle(qi)
-				if questTitle and level and level > 0 then
-					local text = title:GetText()
-					if text and not string.find(text, "%[" .. level) then
-						title:SetText("[" .. level .. "] " .. questTitle)
-					end
-				end
-			end
+local questHeadersBtn
+local restoringUI
+local max = math.max
+
+local function QuestLogOn()
+	return not restoringUI and ES.IsRunning() and ES.Get("EnhanceQuestLog")
+end
+
+local function QuestLevelsOn()
+	return QuestLogOn() and ES.Get("EnhanceQuestLevels")
+end
+
+local function LevelText(level)
+	level = tonumber(level) or 0
+	if level > 0 and level < 10 then return "0" .. level end
+	return tostring(level)
+end
+
+local function DifficultySuffix(suggestedGroup)
+	if not suggestedGroup then return "" end
+	if suggestedGroup == LFG_TYPE_DUNGEON then return "D" end
+	if suggestedGroup == RAID then return "R" end
+	if suggestedGroup == ELITE or suggestedGroup == GROUP then return "+" end
+	if suggestedGroup == PVP then return "P" end
+	return ""
+end
+
+local function ResizeQuestTitle(questLogTitle)
+	local questNormalText = questLogTitle.normalText
+	local questTitleTag = questLogTitle.tag
+	local questCheck = questLogTitle.check
+	if not questNormalText or not questTitleTag or not questCheck then return end
+	if not questLogTitle.GetLeft or not questNormalText.GetWidth then return end
+	local left = questLogTitle:GetLeft()
+	local width = questLogTitle:GetWidth()
+	if not left or not width then return end
+	local rightEdge
+	if questTitleTag.IsShown and questTitleTag:IsShown() then
+		if questCheck.IsShown and questCheck:IsShown() then
+			rightEdge = left + width - questTitleTag:GetWidth() - 4 - questCheck:GetWidth() - 2
+		else
+			rightEdge = left + width - questTitleTag:GetWidth() - 4
 		end
+	elseif questCheck.IsShown and questCheck:IsShown() then
+		rightEdge = left + width - questCheck:GetWidth() - 2
+	else
+		rightEdge = left + width
+	end
+	local questNormalTextWidth = questNormalText:GetWidth() - max((questNormalText:GetRight() or 0) - rightEdge, 0)
+	if questNormalTextWidth > 0 then
+		questNormalText:SetWidth(questNormalTextWidth)
+	end
+end
+
+local function ApplyQuestTitleLevel(questLogTitle)
+	if not QuestLevelsOn() or not questLogTitle or questLogTitle.isHeader then return end
+	local questIndex = questLogTitle.GetID and questLogTitle:GetID()
+	if not questIndex or questIndex < 1 or not GetQuestLogTitle then return end
+	local title, level, _, _, _, _, _, _, questID, displayQuestID = GetQuestLogTitle(questIndex)
+	if not title or not level or level <= 0 then return end
+	local questNormalText = questLogTitle.normalText
+	if questNormalText and questNormalText.SetWidth then
+		questNormalText:SetWidth(0)
+	end
+	local text = "  [" .. LevelText(level) .. "] "
+	if questID and displayQuestID then
+		text = text .. questID .. " - " .. title
+	else
+		text = text .. title
+	end
+	questLogTitle:SetText(text)
+	ResizeQuestTitle(questLogTitle)
+end
+
+local function ApplyQuestDetailLevel()
+	if not QuestLevelsOn() then return end
+	local quest = GetQuestLogSelection and GetQuestLogSelection()
+	if not quest or quest < 1 or not GetQuestLogTitle then return end
+	local title, level, _, suggestedGroup = GetQuestLogTitle(quest)
+	if title and level and QuestInfoTitleHeader and QuestInfoTitleHeader.SetText then
+		QuestInfoTitleHeader:SetText("[" .. LevelText(level) .. DifficultySuffix(suggestedGroup) .. "] " .. title)
+	end
+end
+
+local function RefreshQuestHeaderButton()
+	if not questHeadersBtn then return end
+	if QuestLogOn() then
+		questHeadersBtn:SetText(questHeadersBtn.collapsed and (EXPAND or "Expand") or (COLLAPSE or "Collapse"))
+		questHeadersBtn:Show()
+	else
+		questHeadersBtn:Hide()
+	end
+end
+
+local function EnsureQuestHeaderButton()
+	if questHeadersBtn or not QuestLogFrame then return end
+	local btn = CreateFrame("Button", "MLOESQuestHeaders", QuestLogFrame, "UIPanelButtonTemplate")
+	btn:SetSize(80, 22)
+	btn:SetPoint("TOPRIGHT", QuestLogFrame, "TOPRIGHT", -360, -44)
+	btn:SetScript("OnClick", function(self)
+		if self.collapsed then
+			self.collapsed = nil
+			if ExpandQuestHeader then ExpandQuestHeader(0) end
+		else
+			self.collapsed = 1
+			if CollapseQuestHeader then CollapseQuestHeader(0) end
+		end
+		RefreshQuestHeaderButton()
 	end)
+	btn:Hide()
+	questHeadersBtn = btn
+end
+
+local function RefreshQuestLog()
+	RefreshQuestHeaderButton()
+	if QuestLogFrame and QuestLogFrame.IsShown and QuestLogFrame:IsShown() then
+		if type(QuestLog_Update) == "function" then QuestLog_Update() end
+		if type(QuestLog_UpdateQuestDetails) == "function" then QuestLog_UpdateQuestDetails() end
+	end
+end
+
+local function ApplyQuestLog()
+	EnsureQuestHeaderButton()
+	if not questHooked then
+		if type(QuestLogTitleButton_Resize) ~= "function" and type(QuestLog_Update) ~= "function" then
+			RefreshQuestHeaderButton()
+			return
+		end
+		questHooked = true
+		if type(QuestLogTitleButton_Resize) == "function" then
+			hooksecurefunc("QuestLogTitleButton_Resize", ApplyQuestTitleLevel)
+		end
+		if type(QuestLog_Update) == "function" then
+			hooksecurefunc("QuestLog_Update", function()
+				if not QuestLevelsOn() then return end
+				local scroll = QuestLogScrollFrame
+				local buttons = scroll and scroll.buttons
+				if type(buttons) ~= "table" then return end
+				local i
+				for i = 1, #buttons do
+					ApplyQuestTitleLevel(buttons[i])
+				end
+			end)
+		end
+		if type(QuestLog_UpdateQuestDetails) == "function" then
+			hooksecurefunc("QuestLog_UpdateQuestDetails", ApplyQuestDetailLevel)
+		end
+	end
+	RefreshQuestLog()
 end
 
 ---------------------------------------------------------------------------
--- Professions / trainers size
+-- Professions size (TradeSkill + Craft / Enchanting)
 ---------------------------------------------------------------------------
-local tradeSkillWidthSaved
-local function ApplyProfessions()
-	if not TradeSkillFrame then return end
-	if ES.IsRunning() and ES.Get("EnhanceProfessions") then
-		if tradeSkillWidthSaved == nil then
-			tradeSkillWidthSaved = TradeSkillFrame:GetAttribute("UIPanelLayout-width")
+local PROF_TALL, PROF_EXTRA_ROWS = 73, 19
+local PROF_W, PROF_H = 714, 487 + PROF_TALL
+local profSaved = {}
+local profApplied = {}
+local highlightHooked = {}
+local profInsets = {}
+local profChrome = {}
+local profScrollArt = {}
+local profWells = {}
+local PROF_SCROLL_TRACK = "Interface\\PaperDollInfoFrame\\UI-Character-ScrollBar"
+local PROF_DETAIL_W, PROF_DETAIL_H, PROF_DETAIL_X, PROF_DETAIL_Y = 342, 456, 346, -70
+local PROF_WELL_COVERS = {
+	{ "Interface\\QuestFrame\\UI-QuestLogDualPane-Left", 16, -528, 112, 26, 16 / 512, 128 / 512, 409 / 512, 413 / 512 },
+	{ "Interface\\QuestFrame\\UI-QuestLogDualPane-Left", 127, -528, 98, 26, 127 / 512, 225 / 512, 409 / 512, 413 / 512 },
+	{ "Interface\\QuestFrame\\UI-QuestLogDualPane-Left", 223, -528, 100, 26, 223 / 512, 323 / 512, 409 / 512, 413 / 512 },
+	{ "Interface\\QuestFrame\\UI-QuestLogDualPane-Right", 606, -528, 104, 26, 78 / 256, 164 / 256, 409 / 512, 413 / 512 },
+}
+
+local function ProfOn()
+	return not restoringUI and ES.IsRunning() and ES.Get("EnhanceProfessions")
+end
+
+local function SavePoint(frame)
+	if not frame or not frame.GetPoint then return nil end
+	local p, rel, rp, x, y = frame:GetPoint(1)
+	return { p, rel, rp, x, y }
+end
+
+local function RestorePoint(frame, saved)
+	if not frame or type(saved) ~= "table" then return end
+	frame:ClearAllPoints()
+	frame:SetPoint(saved[1] or "TOPLEFT", saved[2], saved[3], saved[4] or 0, saved[5] or 0)
+end
+
+local function SaveSize(frame)
+	if not frame or not frame.GetWidth then return nil end
+	return { frame:GetWidth(), frame:GetHeight() }
+end
+
+local function RestoreSize(frame, saved)
+	if not frame or type(saved) ~= "table" then return end
+	if saved[1] then frame:SetWidth(saved[1]) end
+	if saved[2] then frame:SetHeight(saved[2]) end
+end
+
+local function HideNamed(name, bag)
+	local f = _G[name]
+	if not f then return end
+	if bag and bag[name] == nil then
+		bag[name] = f.IsShown and f:IsShown() and true or false
+	end
+	if f.Hide then f:Hide() end
+end
+
+local function RestoreNamed(name, bag)
+	local f = _G[name]
+	if not f then return end
+	if bag and bag[name] == false then
+		if f.Hide then f:Hide() end
+	elseif f.Show then
+		f:Show()
+	end
+end
+
+local function EnsureSkillButtons(prefix, displayed, parent, template)
+	local i
+	for i = 2, displayed do
+		local btn = _G[prefix .. i]
+		local prev = _G[prefix .. (i - 1)]
+		if btn and prev then
+			btn:ClearAllPoints()
+			btn:SetPoint("TOPLEFT", prev, "BOTTOMLEFT", 0, 1)
 		end
-		TradeSkillFrame:SetAttribute("UIPanelLayout-width", 700)
-	elseif tradeSkillWidthSaved ~= nil then
-		TradeSkillFrame:SetAttribute("UIPanelLayout-width", tradeSkillWidthSaved)
+	end
+	for i = displayed + 1, displayed + PROF_EXTRA_ROWS do
+		local name = prefix .. i
+		if not _G[name] and parent then
+			local ok, button = pcall(CreateFrame, "Button", name, parent, template)
+			if not ok or not button then return false end
+			button:SetID(i)
+			button:Hide()
+		end
+		local btn = _G[name]
+		local prev = _G[prefix .. (i - 1)]
+		if btn and prev then
+			btn:ClearAllPoints()
+			btn:SetPoint("TOPLEFT", prev, "BOTTOMLEFT", 0, 1)
+		end
+	end
+	return _G[prefix .. (displayed + PROF_EXTRA_ROWS)] ~= nil
+end
+
+local function IsOwnChrome(region)
+	if region == profInsets.tradeList or region == profInsets.tradeDetail
+		or region == profInsets.craftList or region == profInsets.craftDetail
+		or region == profChrome.tradeLeft or region == profChrome.tradeRight
+		or region == profChrome.craftLeft or region == profChrome.craftRight then
+		return true
+	end
+	local key, bag, i
+	for key, bag in pairs(profWells) do
+		if type(bag) == "table" then
+			for i = 1, #bag do
+				if region == bag[i] then return true end
+			end
+		end
+	end
+	return false
+end
+
+local function EnsureInset(frame, key, texture, w, h, x, y)
+	if not frame or not frame.CreateTexture then return profInsets[key] end
+	local inset = profInsets[key]
+	if not inset then
+		inset = frame:CreateTexture(nil, "ARTWORK")
+		profInsets[key] = inset
+	end
+	inset:SetSize(w, h)
+	inset:ClearAllPoints()
+	inset:SetPoint("TOPLEFT", frame, "TOPLEFT", x, y)
+	inset:SetTexture(texture)
+	return inset
+end
+
+local function SetInsetShown(key, shown)
+	local inset = profInsets[key]
+	if not inset then return end
+	if shown then inset:Show() else inset:Hide() end
+end
+
+local function EnsureChrome(frame, key)
+	if not frame or not frame.CreateTexture then return end
+	local leftKey, rightKey = key .. "Left", key .. "Right"
+	if not profChrome[leftKey] then
+		profChrome[leftKey] = frame:CreateTexture(nil, "BORDER")
+		profChrome[rightKey] = frame:CreateTexture(nil, "BORDER")
+	end
+	local left, right = profChrome[leftKey], profChrome[rightKey]
+	if left then
+		left:SetTexture("Interface\\QuestFrame\\UI-QuestLogDualPane-Left")
+		left:SetTexCoord(0, 1, 0, 436 / 512)
+		left:ClearAllPoints()
+		left:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
+		left:SetSize(512, PROF_H)
+		left:Show()
+	end
+	if right and left then
+		right:SetTexture("Interface\\QuestFrame\\UI-QuestLogDualPane-Right")
+		right:SetTexCoord(0, 167 / 256, 0, 436 / 512)
+		right:ClearAllPoints()
+		right:SetPoint("TOPLEFT", left, "TOPRIGHT", 0, 0)
+		right:SetSize(PROF_W - 512, PROF_H)
+		right:Show()
+	end
+end
+
+local function SetChromeShown(key, shown)
+	local left, right = profChrome[key .. "Left"], profChrome[key .. "Right"]
+	if left then if shown then left:Show() else left:Hide() end end
+	if right then if shown then right:Show() else right:Hide() end end
+end
+
+local function EachTrainerScrollTex(scroll, fn)
+	if not scroll or not scroll.GetRegions or type(fn) ~= "function" then return end
+	local regions = { scroll:GetRegions() }
+	local i
+	for i = 1, #regions do
+		local r = regions[i]
+		local path = r and r.GetTexture and r:GetTexture()
+		if type(path) == "string" and path:find("UI-ClassTrainer-ScrollBar", 1, true) then
+			fn(r)
+		end
+	end
+end
+
+local function HideTrainerScrollTex(scroll, saved, prefix)
+	if saved and type(saved.scrollTex) ~= "table" then saved.scrollTex = {} end
+	EachTrainerScrollTex(scroll, function(tex)
+		local key = prefix .. tostring(tex)
+		if saved and saved.scrollTex[key] == nil then
+			saved.scrollTex[key] = { tex = tex, shown = tex.IsShown and tex:IsShown() and true or false }
+		end
+		if tex.Hide then tex:Hide() end
+	end)
+end
+
+local function RestoreTrainerScrollTex(saved)
+	if not saved or type(saved.scrollTex) ~= "table" then return end
+	local key, info
+	for key, info in pairs(saved.scrollTex) do
+		local tex = info and info.tex
+		if tex then
+			if info.shown == false then
+				if tex.Hide then tex:Hide() end
+			elseif tex.Show then
+				tex:Show()
+			end
+		end
+	end
+end
+
+local function EnsureScrollTrack(scroll, key)
+	if not scroll or not scroll.CreateTexture then return profScrollArt[key] end
+	local tex = profScrollArt[key]
+	if not tex then
+		tex = scroll:CreateTexture(nil, "ARTWORK")
+		profScrollArt[key] = tex
+	end
+	tex:SetTexture(PROF_SCROLL_TRACK)
+	tex:SetTexCoord(0, 0.484375, 0.02, 0.98)
+	tex:ClearAllPoints()
+	tex:SetPoint("TOPLEFT", scroll, "TOPRIGHT", -4, 2)
+	tex:SetPoint("BOTTOMLEFT", scroll, "BOTTOMRIGHT", -4, -2)
+	tex:SetWidth(31)
+	tex:Show()
+	return tex
+end
+
+local function SetScrollTrackShown(key, shown)
+	local tex = profScrollArt[key]
+	if not tex then return end
+	if shown then tex:Show() else tex:Hide() end
+end
+
+local function EnsureWellCovers(frame, key)
+	if not frame or not frame.CreateTexture then return end
+	local bag = profWells[key]
+	if not bag then
+		bag = {}
+		profWells[key] = bag
+		local i
+		for i = 1, #PROF_WELL_COVERS do
+			local spec = PROF_WELL_COVERS[i]
+			local tex = frame:CreateTexture(nil, "ARTWORK")
+			tex:SetTexture(spec[1])
+			tex:SetTexCoord(spec[6], spec[7], spec[8], spec[9])
+			tex:ClearAllPoints()
+			tex:SetPoint("TOPLEFT", frame, "TOPLEFT", spec[2], spec[3])
+			tex:SetSize(spec[4], spec[5])
+			bag[i] = tex
+		end
+	end
+	local i
+	for i = 1, #bag do
+		if bag[i] and bag[i].Show then bag[i]:Show() end
+	end
+end
+
+local function SetWellCoversShown(key, shown)
+	local bag = profWells[key]
+	if type(bag) ~= "table" then return end
+	local i
+	for i = 1, #bag do
+		if bag[i] then
+			if shown then bag[i]:Show() else bag[i]:Hide() end
+		end
+	end
+end
+
+local function ApplyProfessionChrome(frame, portrait, saved)
+	if not frame then return end
+	if frame.SetBackdrop then frame:SetBackdrop(nil) end
+	if frame.GetRegions then
+		local regions = { frame:GetRegions() }
+		local i
+		for i = 1, #regions do
+			local r = regions[i]
+			if r and r.GetObjectType and r:GetObjectType() == "Texture" and r ~= portrait and not IsOwnChrome(r) then
+				if saved and saved.regions[r] == nil then
+					saved.regions[r] = r.IsShown and r:IsShown() and true or false
+				end
+				if r.Hide then r:Hide() end
+			end
+		end
+	end
+end
+
+local function RestoreProfessionChrome(frame, saved)
+	if not frame or not saved then return end
+	if frame.SetBackdrop then frame:SetBackdrop(nil) end
+	local region, shown
+	for region, shown in pairs(saved.regions) do
+		if region then
+			if shown then
+				if region.Show then region:Show() end
+			elseif region.Hide then
+				region:Hide()
+			end
+		end
+	end
+end
+
+local function ApplyPanelOverride(name, saved, pushable)
+	if not UIPanelWindows then return end
+	local orig = saved and saved.panel or UIPanelWindows[name] or {}
+	UIPanelWindows[name] = {
+		area = "override",
+		pushable = orig.pushable or pushable,
+		xoffset = 0,
+		yoffset = 12,
+		bottomClampOverride = 152,
+		width = PROF_W,
+		height = PROF_H,
+		whileDead = 1,
+		showFailedFunc = orig.showFailedFunc,
+	}
+end
+
+local function SaveProfession(key, frame, names)
+	if profSaved[key] then return profSaved[key] end
+	local s = {
+		w = frame.GetWidth and frame:GetWidth(),
+		h = frame.GetHeight and frame:GetHeight(),
+		panel = UIPanelWindows and UIPanelWindows[frame:GetName() or ""] or nil,
+		points = {},
+		sizes = {},
+		shown = {},
+		regions = {},
+		scrollTex = {},
+		displayed = nil,
+	}
+	local i
+	for i = 1, #names do
+		local obj = _G[names[i]]
+		s.points[names[i]] = SavePoint(obj)
+		s.sizes[names[i]] = SaveSize(obj)
+	end
+	profSaved[key] = s
+	return s
+end
+
+local function RestoreProfessionLayout(s)
+	local name, pt
+	for name, pt in pairs(s.points) do
+		RestorePoint(_G[name], pt)
+		RestoreSize(_G[name], s.sizes[name])
+	end
+	for name in pairs(s.shown) do
+		RestoreNamed(name, s.shown)
+	end
+end
+
+local TRADE_NAMES = {
+	"TradeSkillFrameTitleText", "TradeSkillListScrollFrame", "TradeSkillDetailScrollFrame",
+	"TradeSkillCreateButton", "TradeSkillCancelButton", "TradeSkillFrameCloseButton",
+	"TradeSkillInvSlotDropDown", "TradeSkillSubClassDropDown", "TradeSkillFrameEditBox",
+	"TradeSkillFrameAvailableFilterCheckButton", "TradeSkillRankFrameSkillRank",
+	"TradeSkillSkill1", "TradeSkillSkill2", "TradeSkillSkill3", "TradeSkillSkill4",
+	"TradeSkillSkill5", "TradeSkillSkill6", "TradeSkillSkill7", "TradeSkillSkill8",
+}
+
+local CRAFT_NAMES = {
+	"CraftFrameTitleText", "CraftListScrollFrame", "CraftDetailScrollFrame",
+	"CraftCreateButton", "CraftCancelButton", "CraftFrameCloseButton",
+	"CraftExpandButtonFrame",
+	"Craft1", "Craft2", "Craft3", "Craft4", "Craft5", "Craft6", "Craft7", "Craft8",
+}
+
+local function EnhanceTradeSkill()
+	local frame = TradeSkillFrame
+	if not frame then return end
+	local s = SaveProfession("trade", frame, TRADE_NAMES)
+	s.displayed = s.displayed or TRADE_SKILLS_DISPLAYED or 8
+	if not EnsureSkillButtons("TradeSkillSkill", s.displayed, frame, "TradeSkillSkillButtonTemplate") then
+		return
+	end
+	ApplyPanelOverride("TradeSkillFrame", s, 3)
+	frame:SetWidth(PROF_W)
+	frame:SetHeight(PROF_H)
+	ApplyProfessionChrome(frame, TradeSkillFramePortrait, s)
+	EnsureChrome(frame, "trade")
+	EnsureInset(frame, "tradeList", "Interface\\RAIDFRAME\\UI-RaidFrame-GroupBg", 304, 361 + PROF_TALL, 16, -72)
+	EnsureInset(frame, "tradeDetail", "Interface\\AchievementFrame\\UI-Achievement-Parchment-Horizontal-Desaturated", PROF_DETAIL_W, PROF_DETAIL_H, PROF_DETAIL_X, PROF_DETAIL_Y)
+	SetInsetShown("tradeList", true)
+	SetInsetShown("tradeDetail", true)
+	EnsureWellCovers(frame, "trade")
+	if TradeSkillFrameTitleText then
+		TradeSkillFrameTitleText:ClearAllPoints()
+		TradeSkillFrameTitleText:SetPoint("TOP", frame, "TOP", 0, -18)
+	end
+	if TradeSkillListScrollFrame then
+		TradeSkillListScrollFrame:ClearAllPoints()
+		TradeSkillListScrollFrame:SetPoint("TOPLEFT", frame, "TOPLEFT", 25, -75)
+		TradeSkillListScrollFrame:SetSize(295, 336 + PROF_TALL)
+		HideTrainerScrollTex(TradeSkillListScrollFrame, s, "tradeList")
+		EnsureScrollTrack(TradeSkillListScrollFrame, "tradeList")
+	end
+	_G.TRADE_SKILLS_DISPLAYED = s.displayed + PROF_EXTRA_ROWS
+	if TradeSkillHighlightFrame and not highlightHooked.trade then
+		highlightHooked.trade = true
+		hooksecurefunc(TradeSkillHighlightFrame, "Show", function()
+			if ProfOn() and TradeSkillHighlightFrame.SetWidth then
+				TradeSkillHighlightFrame:SetWidth(290)
+			end
+		end)
+	end
+	if TradeSkillDetailScrollFrame then
+		TradeSkillDetailScrollFrame:ClearAllPoints()
+		TradeSkillDetailScrollFrame:SetPoint("TOPLEFT", frame, "TOPLEFT", 352, -74)
+		TradeSkillDetailScrollFrame:SetSize(298, 336 + PROF_TALL)
+		EnsureScrollTrack(TradeSkillDetailScrollFrame, "tradeDetail")
+	end
+	HideNamed("TradeSkillDetailScrollFrameTop", s.shown)
+	HideNamed("TradeSkillDetailScrollFrameBottom", s.shown)
+	HideNamed("TradeSkillExpandTabLeft", s.shown)
+	HideNamed("TradeSkillHorizontalBarLeft", s.shown)
+	HideNamed("TradeSkillFrameBottomLeftTexture", s.shown)
+	HideNamed("TradeSkillFrameBottomRightTexture", s.shown)
+	if TradeSkillRankFrameSkillRank and TradeSkillRankFrame then
+		TradeSkillRankFrameSkillRank:ClearAllPoints()
+		TradeSkillRankFrameSkillRank:SetPoint("TOP", TradeSkillRankFrame, "TOP", 0, -1)
+	end
+	if TradeSkillCreateButton and TradeSkillCancelButton then
+		TradeSkillCreateButton:ClearAllPoints()
+		TradeSkillCreateButton:SetPoint("RIGHT", TradeSkillCancelButton, "LEFT", -1, 0)
+	end
+	if TradeSkillCancelButton then
+		TradeSkillCancelButton:SetSize(80, 22)
+		if CLOSE then TradeSkillCancelButton:SetText(CLOSE) end
+		TradeSkillCancelButton:ClearAllPoints()
+		TradeSkillCancelButton:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -42, 54)
+	end
+	if TradeSkillFrameCloseButton then
+		TradeSkillFrameCloseButton:ClearAllPoints()
+		TradeSkillFrameCloseButton:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -30, -8)
+	end
+	if TradeSkillInvSlotDropDown then
+		TradeSkillInvSlotDropDown:ClearAllPoints()
+		TradeSkillInvSlotDropDown:SetPoint("TOPLEFT", frame, "TOPLEFT", 510, -40)
+	end
+	if TradeSkillSubClassDropDown and TradeSkillInvSlotDropDown then
+		TradeSkillSubClassDropDown:ClearAllPoints()
+		TradeSkillSubClassDropDown:SetPoint("RIGHT", TradeSkillInvSlotDropDown, "LEFT", 0, 0)
+	end
+	if TradeSkillFrameEditBox and TradeSkillRankFrame then
+		TradeSkillFrameEditBox:ClearAllPoints()
+		TradeSkillFrameEditBox:SetPoint("TOPRIGHT", TradeSkillRankFrame, "BOTTOMRIGHT", 0, 1)
+		if TradeSkillFrameEditBox.SetFrameLevel then TradeSkillFrameEditBox:SetFrameLevel(3) end
+	end
+	if TradeSkillFrameAvailableFilterCheckButton then
+		TradeSkillFrameAvailableFilterCheckButton:ClearAllPoints()
+		TradeSkillFrameAvailableFilterCheckButton:SetPoint("TOPLEFT", frame, "TOPLEFT", 70, -53)
+	end
+	if TradeSkillFrameAvailableFilterCheckButtonText then
+		TradeSkillFrameAvailableFilterCheckButtonText:SetWidth(110)
+		TradeSkillFrameAvailableFilterCheckButtonText:SetWordWrap(false)
+		TradeSkillFrameAvailableFilterCheckButtonText:SetJustifyH("LEFT")
+	end
+	profApplied.trade = true
+	if frame.IsShown and frame:IsShown() and type(TradeSkillFrame_Update) == "function" then
+		TradeSkillFrame_Update()
+	end
+	if type(UpdateUIPanelPositions) == "function" then UpdateUIPanelPositions() end
+end
+
+local function RestoreTradeSkill()
+	local frame = TradeSkillFrame
+	local s = profSaved.trade
+	if not frame or not s or not profApplied.trade then return end
+	if s.w then frame:SetWidth(s.w) end
+	if s.h then frame:SetHeight(s.h) end
+	RestoreProfessionChrome(frame, s)
+	if UIPanelWindows and s.panel then UIPanelWindows.TradeSkillFrame = s.panel end
+	RestoreProfessionLayout(s)
+	RestoreTrainerScrollTex(s)
+	if TradeSkillCancelButton and EXIT then TradeSkillCancelButton:SetText(EXIT) end
+	if s.displayed then _G.TRADE_SKILLS_DISPLAYED = s.displayed end
+	local i
+	if s.displayed then
+		for i = s.displayed + 1, s.displayed + PROF_EXTRA_ROWS do
+			local btn = _G["TradeSkillSkill" .. i]
+			if btn then btn:Hide() end
+		end
+	end
+	SetInsetShown("tradeList", false)
+	SetInsetShown("tradeDetail", false)
+	SetChromeShown("trade", false)
+	SetWellCoversShown("trade", false)
+	SetScrollTrackShown("tradeList", false)
+	SetScrollTrackShown("tradeDetail", false)
+	profApplied.trade = nil
+	if frame.IsShown and frame:IsShown() and type(TradeSkillFrame_Update) == "function" then
+		TradeSkillFrame_Update()
+	end
+	if type(UpdateUIPanelPositions) == "function" then UpdateUIPanelPositions() end
+end
+
+local function EnhanceCraft()
+	local frame = CraftFrame
+	if not frame then return end
+	local s = SaveProfession("craft", frame, CRAFT_NAMES)
+	s.displayed = s.displayed or CRAFTS_DISPLAYED or 8
+	if not EnsureSkillButtons("Craft", s.displayed, frame, "CraftButtonTemplate") then
+		return
+	end
+	ApplyPanelOverride("CraftFrame", s, 4)
+	frame:SetWidth(PROF_W)
+	frame:SetHeight(PROF_H)
+	ApplyProfessionChrome(frame, CraftFramePortrait, s)
+	EnsureChrome(frame, "craft")
+	EnsureInset(frame, "craftList", "Interface\\RAIDFRAME\\UI-RaidFrame-GroupBg", 304, 361 + PROF_TALL, 16, -72)
+	EnsureInset(frame, "craftDetail", "Interface\\AchievementFrame\\UI-Achievement-Parchment-Horizontal-Desaturated", PROF_DETAIL_W, PROF_DETAIL_H, PROF_DETAIL_X, PROF_DETAIL_Y)
+	SetInsetShown("craftList", true)
+	SetInsetShown("craftDetail", true)
+	EnsureWellCovers(frame, "craft")
+	if CraftFrameTitleText then
+		CraftFrameTitleText:ClearAllPoints()
+		CraftFrameTitleText:SetPoint("TOP", frame, "TOP", 0, -18)
+	end
+	if CraftListScrollFrame then
+		CraftListScrollFrame:ClearAllPoints()
+		CraftListScrollFrame:SetPoint("TOPLEFT", frame, "TOPLEFT", 25, -75)
+		CraftListScrollFrame:SetSize(295, 336 + PROF_TALL)
+		HideTrainerScrollTex(CraftListScrollFrame, s, "craftList")
+		EnsureScrollTrack(CraftListScrollFrame, "craftList")
+	end
+	_G.CRAFTS_DISPLAYED = s.displayed + PROF_EXTRA_ROWS
+	if CraftHighlightFrame and not highlightHooked.craft then
+		highlightHooked.craft = true
+		hooksecurefunc(CraftHighlightFrame, "Show", function()
+			if ProfOn() and CraftHighlightFrame.SetWidth then
+				CraftHighlightFrame:SetWidth(290)
+			end
+		end)
+	end
+	if CraftDetailScrollFrame then
+		CraftDetailScrollFrame:ClearAllPoints()
+		CraftDetailScrollFrame:SetPoint("TOPLEFT", frame, "TOPLEFT", 352, -74)
+		CraftDetailScrollFrame:SetSize(298, 336 + PROF_TALL)
+		EnsureScrollTrack(CraftDetailScrollFrame, "craftDetail")
+	end
+	HideNamed("CraftDetailScrollFrameTop", s.shown)
+	HideNamed("CraftDetailScrollFrameBottom", s.shown)
+	HideNamed("CraftExpandTabLeft", s.shown)
+	HideNamed("CraftHorizontalBarLeft", s.shown)
+	if CraftCreateButton and CraftCancelButton then
+		CraftCreateButton:ClearAllPoints()
+		CraftCreateButton:SetPoint("RIGHT", CraftCancelButton, "LEFT", -1, 0)
+	end
+	if CraftCancelButton then
+		CraftCancelButton:ClearAllPoints()
+		CraftCancelButton:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -42, 54)
+	end
+	if CraftFrameCloseButton then
+		CraftFrameCloseButton:ClearAllPoints()
+		CraftFrameCloseButton:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -30, -8)
+	end
+	profApplied.craft = true
+	if frame.IsShown and frame:IsShown() and type(CraftFrame_Update) == "function" then
+		CraftFrame_Update()
+	end
+	if type(UpdateUIPanelPositions) == "function" then UpdateUIPanelPositions() end
+end
+
+local function RestoreCraft()
+	local frame = CraftFrame
+	local s = profSaved.craft
+	if not frame or not s or not profApplied.craft then return end
+	if s.w then frame:SetWidth(s.w) end
+	if s.h then frame:SetHeight(s.h) end
+	RestoreProfessionChrome(frame, s)
+	if UIPanelWindows and s.panel then UIPanelWindows.CraftFrame = s.panel end
+	RestoreProfessionLayout(s)
+	RestoreTrainerScrollTex(s)
+	if s.displayed then _G.CRAFTS_DISPLAYED = s.displayed end
+	local i
+	if s.displayed then
+		for i = s.displayed + 1, s.displayed + PROF_EXTRA_ROWS do
+			local btn = _G["Craft" .. i]
+			if btn then btn:Hide() end
+		end
+	end
+	SetInsetShown("craftList", false)
+	SetInsetShown("craftDetail", false)
+	SetChromeShown("craft", false)
+	SetWellCoversShown("craft", false)
+	SetScrollTrackShown("craftList", false)
+	SetScrollTrackShown("craftDetail", false)
+	profApplied.craft = nil
+	if frame.IsShown and frame:IsShown() and type(CraftFrame_Update) == "function" then
+		CraftFrame_Update()
+	end
+	if type(UpdateUIPanelPositions) == "function" then UpdateUIPanelPositions() end
+end
+
+local function ApplyProfessions()
+	if ProfOn() then
+		EnhanceTradeSkill()
+		EnhanceCraft()
+	else
+		RestoreTradeSkill()
+		RestoreCraft()
 	end
 end
 
@@ -669,7 +1380,10 @@ function M:Disable()
 		CharacterFrame.MLOESCloak:Hide()
 	end
 	ApplyTooltip()
+	restoringUI = true
+	ApplyQuestLog()
 	ApplyProfessions()
+	restoringUI = nil
 end
 
 function M.RegisterEvents(plug)
@@ -685,8 +1399,11 @@ function M.RegisterEvents(plug)
 	plug:RegisterEvent("TRADE_SKILL_SHOW", function()
 		if ES.IsRunning() then ApplyProfessions() end
 	end)
+	plug:RegisterEvent("CRAFT_SHOW", function()
+		if ES.IsRunning() then ApplyProfessions() end
+	end)
 	plug:RegisterEvent("ADDON_LOADED", function(_, _, name)
-		if name == "Blizzard_TradeSkillUI" and ES.IsRunning() then
+		if ES.IsRunning() and (name == "Blizzard_TradeSkillUI" or name == "Blizzard_CraftUI") then
 			ApplyProfessions()
 		end
 	end)
