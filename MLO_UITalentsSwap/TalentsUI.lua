@@ -29,12 +29,14 @@ local root, left, right, list, scrollBar, emptyText
 local editor, nameEdit, saveBtn, deleteBtn
 local createEdit, createBtn, importBtn, exportBtn
 local importPopup, exportPopup
+local linkBox, linkText, linkDrop
 local statusText, errorText
 local rows = {}
 local built = false
 local selected
 local refreshing = false
 local statusMsg, statusErr
+local lastLinkSelected
 
 function UI.HostHeight()
 	return HOST_H
@@ -93,6 +95,88 @@ end
 
 local function HideTip()
 	if GameTooltip then GameTooltip:Hide() end
+end
+
+local function CloseLinkPopup()
+	if ns.Widgets and ns.Widgets.ClosePopup then
+		ns.Widgets.ClosePopup()
+	end
+end
+
+local function RefreshLinkBox()
+	if not linkBox then return end
+	if lastLinkSelected ~= selected then
+		CloseLinkPopup()
+		lastLinkSelected = selected
+	end
+	if not selected or not Store.TalentGet(selected) then
+		CloseLinkPopup()
+		linkBox:Hide()
+		return
+	end
+	linkBox:Show()
+	if linkText then
+		linkText:SetText("When talents change to " .. selected .. " activate actionbar profile")
+	end
+	local names = Store.ListNames()
+	local linked = Store.GetTalentBarLink and Store.GetTalentBarLink(selected) or ""
+	if linked ~= "" then
+		local found = false
+		local i
+		for i = 1, #names do
+			if names[i] == linked then
+				found = true
+				break
+			end
+		end
+		if not found then linked = "" end
+	end
+	local hasBars = #names > 0
+	if linkDrop then
+		linkDrop.value = linked
+		linkDrop.text:SetText(linked ~= "" and linked or "None")
+		linkDrop._disabled = not hasBars
+		if hasBars then
+			linkDrop:EnableMouse(true)
+			linkDrop:SetAlpha(1)
+			linkDrop.text:SetTextColor(unpack(C.text))
+		else
+			linkDrop:EnableMouse(false)
+			linkDrop:SetAlpha(0.45)
+			linkDrop.text:SetText("None")
+			linkDrop.text:SetTextColor(unpack(C.dim))
+			linkDrop.value = ""
+		end
+	end
+end
+
+local function OpenLinkDrop()
+	if not linkDrop or linkDrop._disabled or not selected then return end
+	if not (ns.Widgets and ns.Widgets.OpenPopup) then return end
+	local names = Store.ListNames()
+	if #names == 0 then return end
+	local items = { { "", "None" } }
+	local i
+	for i = 1, #names do
+		items[#items + 1] = { names[i], names[i] }
+	end
+	local current = linkDrop.value or ""
+	if PlaySound then PlaySound("igMainMenuOptionCheckBoxOn") end
+	ns.Widgets.OpenPopup(linkDrop, items, current, function(v)
+		if not selected or not Store.TalentGet(selected) then return end
+		local bar = (type(v) == "string" and v ~= "") and v or ""
+		local ok = Store.SetTalentBarLink(selected, bar)
+		if not ok then
+			SetStatus("Could not save the action bar link.", true)
+			RefreshLinkBox()
+			return
+		end
+		RefreshLinkBox()
+		local match = Talents.MatchingLearnedProfile and Talents.MatchingLearnedProfile()
+		if match == selected and ns.UITalentsSwap and ns.UITalentsSwap.RequestLinkedBarSwap then
+			ns.UITalentsSwap.RequestLinkedBarSwap(true)
+		end
+	end)
 end
 
 local function MakeButton(parent, width, label)
@@ -608,17 +692,27 @@ local function SetRow(row, name)
 	row.name:SetTextColor(unpack(C.text))
 	row.spec:SetText(SpecLabel(name))
 	row.spec:SetTextColor(1, 0.5, 0)
-	local specW = (row.spec.GetStringWidth and row.spec:GetStringWidth()) or 48
-	local hitW = row.hit:GetWidth() or 0
+	local function LabelWidth(fs, fallback)
+		local w = (fs.GetStringWidth and fs:GetStringWidth()) or 0
+		if w < 1 then w = fallback end
+		fs:SetWidth(max(w, 1))
+		return w
+	end
+	local nameW = LabelWidth(row.name, max(#name * 7, 20))
+	local specW = LabelWidth(row.spec, 48)
 	local extra = specW + 8
 	if active then
-		extra = extra + 6 + ((row.active.GetStringWidth and row.active:GetStringWidth()) or 36)
 		row.active:Show()
+		extra = extra + 6 + LabelWidth(row.active, 36)
 	else
 		row.active:Hide()
 	end
+	local hitW = row.hit:GetWidth() or 0
 	if hitW > 20 then
-		row.name:SetWidth(max(hitW - 4 - extra, 20))
+		local maxName = max(hitW - 4 - extra, 20)
+		if nameW > maxName then
+			row.name:SetWidth(maxName)
+		end
 	end
 	local why = Talents.ApplyBlockReason(name)
 	SetButtonEnabled(row.applyBtn, why == nil, why)
@@ -663,6 +757,12 @@ local function Layout(width)
 	if createEdit then createEdit:SetWidth(max(rightW - 8, 80)) end
 	if statusText then statusText:SetWidth(max(width - 4, 80)) end
 	if errorText then errorText:SetWidth(max(width - 4, 80)) end
+	if linkBox and createEdit then
+		local boxW = createEdit:GetWidth() or max(rightW - 8, 80)
+		linkBox:SetWidth(boxW)
+		if linkText then linkText:SetWidth(max(boxW - 10, 40)) end
+		if linkDrop then linkDrop:SetWidth(max(boxW - 10, 40)) end
+	end
 end
 
 local function LayoutBelow()
@@ -778,6 +878,54 @@ local function Build()
 		ShowImportPopup()
 	end)
 
+	linkBox = CreateFrame("Frame", nil, right)
+	linkBox:SetHeight(80)
+	linkBox:SetWidth(172)
+	linkBox:SetPoint("TOPLEFT", createEdit, "BOTTOMLEFT", 0, -83)
+	T.Backdrop(linkBox, { 16 / 255, 16 / 255, 16 / 255, 1 }, C.border)
+	linkBox:Hide()
+
+	linkText = T.Text(linkBox, 11, C.text)
+	linkText:SetPoint("TOPLEFT", 5, -5)
+	linkText:SetWidth(160)
+	linkText:SetWordWrap(true)
+	linkText:SetJustifyH("LEFT")
+	linkText:SetText("When talents change to  activate actionbar profile")
+
+	linkDrop = CreateFrame("Button", nil, linkBox)
+	linkDrop:SetHeight(20)
+	linkDrop:SetPoint("BOTTOMLEFT", 5, 5)
+	T.Backdrop(linkDrop, C.widget, C.border)
+	linkDrop.text = T.Text(linkDrop, 11, C.text)
+	linkDrop.text:SetPoint("LEFT", 6, 0)
+	linkDrop.text:SetPoint("RIGHT", -18, 0)
+	linkDrop.text:SetJustifyH("LEFT")
+	linkDrop.text:SetWordWrap(false)
+	linkDrop.text:SetText("None")
+	linkDrop.arrow = linkDrop:CreateTexture(nil, "OVERLAY")
+	linkDrop.arrow:SetTexture("Interface\\Buttons\\Arrow-Down-Up")
+	linkDrop.arrow:SetWidth(12)
+	linkDrop.arrow:SetHeight(12)
+	linkDrop.arrow:SetPoint("RIGHT", -4, -2)
+	if T.OnAccent then
+		T.OnAccent(linkDrop, function(self, r, g, b) self.arrow:SetVertexColor(r, g, b, 1) end)
+	end
+	linkDrop:SetScript("OnEnter", function(self)
+		if self._disabled then return end
+		self:SetBackdropColor(unpack(C.widgetHover))
+		if T.Tooltip then
+			T.Tooltip(self, "Action bar profile", "When learned talents match this talent profile, restore the chosen action bar profile.")
+		end
+	end)
+	linkDrop:SetScript("OnLeave", function(self)
+		self:SetBackdropColor(unpack(C.widget))
+		HideTip()
+	end)
+	linkDrop:SetScript("OnClick", function()
+		OpenLinkDrop()
+	end)
+	linkDrop.value = ""
+
 	editor = CreateFrame("Frame", nil, root)
 	editor:SetPoint("TOPLEFT", left, "BOTTOMLEFT", 0, -10)
 	editor:SetPoint("TOPRIGHT", left, "BOTTOMRIGHT", 0, -10)
@@ -870,6 +1018,7 @@ function UI.Refresh()
 	elseif editor then
 		editor:Hide()
 	end
+	RefreshLinkBox()
 	LayoutBelow()
 	ShowErrors()
 end
@@ -889,6 +1038,7 @@ end
 function UI.Unmount()
 	HideTip()
 	ClosePopups()
+	CloseLinkPopup()
 	if not root then return end
 	root:Hide()
 	root:SetParent(UIParent)

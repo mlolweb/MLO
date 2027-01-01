@@ -243,16 +243,15 @@ function Talents.SaveProfile(name)
 	return true, saved
 end
 
-function Talents.MatchingProfile()
-	local current = Talents.CurrentRanks()
-	if not current then return nil end
-	local probe = { ranks = current }
+local function MatchRanks(ranks)
+	if type(ranks) ~= "table" then return nil end
+	local probe = { ranks = ranks }
 	if RankCount(probe) <= 0 then return nil end
 	local names = Store.TalentListNames()
 	local active = Store.GetTalentActive()
 	if active ~= "" then
 		local build = Store.TalentGet(active)
-		if build and Talents.RanksEqual(current, build.ranks) then
+		if build and Talents.RanksEqual(ranks, build.ranks) then
 			return active
 		end
 	end
@@ -260,11 +259,20 @@ function Talents.MatchingProfile()
 	for i = 1, #names do
 		local name = names[i]
 		local build = Store.TalentGet(name)
-		if build and Talents.RanksEqual(current, build.ranks) then
+		if build and Talents.RanksEqual(ranks, build.ranks) then
 			return name
 		end
 	end
 	return nil
+end
+
+function Talents.MatchingProfile()
+	return MatchRanks(Talents.CurrentRanks())
+end
+
+function Talents.MatchingLearnedProfile()
+	local learned = Talents.ReadLearned()
+	return MatchRanks(learned and learned.ranks or nil)
 end
 
 function Talents.SyncActiveFromLearned()

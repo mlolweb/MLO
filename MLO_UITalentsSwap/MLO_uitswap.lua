@@ -23,6 +23,7 @@ local function InfoTab()
 		{ type = "description", fontSize = "small", label = "Save stores the talents learned on the active spec. Profiles are shared by every character of the same class. Glyphs are not saved." },
 		{ type = "description", fontSize = "small", label = "After you reset talents, this tab opens. Apply fills the preview. Click Learn in the talent window to use that build. Apply only works out of combat." },
 		{ type = "description", fontSize = "small", label = "Import saves a build from a talent calculator or MLO export string. Export copies the selected profile." },
+		{ type = "description", fontSize = "small", label = "Select a talent profile to link an action bar profile. When learned talents match that build, the linked bars restore after a short delay. This only works out of combat." },
 	}
 end
 
@@ -140,6 +141,100 @@ function def:OnInitialize()
 	if UTS.TalentsUI then UTS.TalentsUI.Bind(self) end
 end
 
+local SWAP_DELAY = 0.4
+local swapTimer
+local lastAppliedMatch
+local pendingCombat = false
+local incompleteRetry = false
+local readyTries = 0
+local ScheduleLinkedBarSwap
+local TryLinkedBarSwap
+
+local function InCombat()
+	return InCombatLockdown and InCombatLockdown() and true or false
+end
+
+local function CancelSwapTimer()
+	if swapTimer and swapTimer.Cancel then swapTimer:Cancel() end
+	swapTimer = nil
+end
+
+ScheduleLinkedBarSwap = function()
+	CancelSwapTimer()
+	if P and P.After then
+		swapTimer = P:After(SWAP_DELAY, function()
+			swapTimer = nil
+			TryLinkedBarSwap()
+		end)
+	else
+		TryLinkedBarSwap()
+	end
+end
+
+TryLinkedBarSwap = function()
+	if not UTS.Talents or not UTS.Bars or not UTS.Store then return end
+	if UTS.Talents.TalentInfoReady and not UTS.Talents.TalentInfoReady() then
+		readyTries = readyTries + 1
+		if readyTries < 10 then
+			ScheduleLinkedBarSwap()
+		end
+		return
+	end
+	readyTries = 0
+	local match = UTS.Talents.MatchingLearnedProfile and UTS.Talents.MatchingLearnedProfile()
+	if not match then
+		lastAppliedMatch = nil
+		pendingCombat = false
+		incompleteRetry = false
+		return
+	end
+	if match == lastAppliedMatch and not pendingCombat and not incompleteRetry then
+		return
+	end
+	local bar = UTS.Store.GetTalentBarLink and UTS.Store.GetTalentBarLink(match) or ""
+	if type(bar) ~= "string" or bar == "" then
+		lastAppliedMatch = match
+		pendingCombat = false
+		incompleteRetry = false
+		return
+	end
+	if InCombat() then
+		pendingCombat = true
+		return
+	end
+	pendingCombat = false
+	local ok, result = UTS.Bars.RestoreProfile(bar)
+	if not ok then
+		if InCombat() then
+			pendingCombat = true
+		end
+		return
+	end
+	if type(result) == "number" and result > 0 and not incompleteRetry then
+		incompleteRetry = true
+		ScheduleLinkedBarSwap()
+		return
+	end
+	incompleteRetry = false
+	lastAppliedMatch = match
+	if UTS.UI and UTS.UI.Refresh then UTS.UI.Refresh() end
+	if MLO and MLO.Print then
+		if type(result) == "number" and result > 0 then
+			MLO:Print("Restored action bar profile " .. bar .. " for talents " .. match .. ", with " .. result .. " failed slot" .. (result == 1 and "" or "s") .. ".")
+		else
+			MLO:Print("Restored action bar profile " .. bar .. " for talents " .. match .. ".")
+		end
+	end
+end
+
+function UTS.RequestLinkedBarSwap(force)
+	if force then
+		lastAppliedMatch = nil
+		incompleteRetry = false
+	end
+	ScheduleLinkedBarSwap()
+end
+
 function def:OnEnable()
 	P = self
 	if UTS.Store.Ensure then UTS.Store.Ensure() end
@@ -153,11 +248,21 @@ function def:OnEnable()
 	self:RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED")
 	self:RegisterEvent("PREVIEW_TALENT_POINTS_CHANGED")
 	self:RegisterEvent("PLAYER_ENTERING_WORLD")
+	self:RegisterEvent("SPELLS_CHANGED")
 	watchTries = 0
+	lastAppliedMatch = nil
+	pendingCombat = false
+	incompleteRetry = false
+	readyTries = 0
 	EnsureResetWatch()
+	ScheduleLinkedBarSwap()
 end
 
 function def:OnDisable()
+	CancelSwapTimer()
+	lastAppliedMatch = nil
+	pendingCombat = false
+	incompleteRetry = false
 	if UTS.UI then UTS.UI.Unmount() end
 	if UTS.TalentsUI then UTS.TalentsUI.Unmount() end
 end
@@ -170,16 +275,21 @@ end
 function def:PLAYER_REGEN_ENABLED()
 	if UTS.UI and UTS.UI.OnCombatChanged then UTS.UI.OnCombatChanged() end
 	if UTS.TalentsUI and UTS.TalentsUI.OnCombatChanged then UTS.TalentsUI.OnCombatChanged() end
+	if pendingCombat then
+		ScheduleLinkedBarSwap()
+	end
 end
 
 function def:PLAYER_TALENT_UPDATE()
 	RefreshMounted()
 	ScheduleResetCheck()
+	ScheduleLinkedBarSwap()
 end
 
 function def:CHARACTER_POINTS_CHANGED()
 	RefreshMounted()
 	ScheduleResetCheck()
+	ScheduleLinkedBarSwap()
 end
 
 function def:ACTIVE_TALENT_GROUP_CHANGED()
@@ -187,6 +297,16 @@ function def:ACTIVE_TALENT_GROUP_CHANGED()
 	if UTS.Talents and UTS.Talents.SnapshotResetWatch then
 		UTS.Talents.SnapshotResetWatch()
 	end
+	lastAppliedMatch = nil
+	ScheduleLinkedBarSwap()
+end
+
+function def:SPELLS_CHANGED()
+	if lastAppliedMatch and not incompleteRetry and not pendingCombat then
+		local match = UTS.Talents and UTS.Talents.MatchingLearnedProfile and UTS.Talents.MatchingLearnedProfile()
+		if match == lastAppliedMatch then return end
+	end
+	ScheduleLinkedBarSwap()
 end
 
 function def:PLAYER_ENTERING_WORLD()
@@ -195,6 +315,8 @@ function def:PLAYER_ENTERING_WORLD()
 		UTS.Talents.SnapshotResetWatch()
 	end
 	EnsureResetWatch()
+	lastAppliedMatch = nil
+	ScheduleLinkedBarSwap()
 	if P and P.After then
 		P:After(0.2, function()
 			if UTS.Talents and UTS.Talents.SnapshotResetWatch then

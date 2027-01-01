@@ -26,6 +26,7 @@ function Store.Ensure()
 	if g.recreateMacros == nil then g.recreateMacros = true end
 	if type(g.sets) ~= "table" then g.sets = {} end
 	if type(g.talentSets) ~= "table" then g.talentSets = {} end
+	if type(g.talentBarLinks) ~= "table" then g.talentBarLinks = {} end
 	if type(db.char) == "table" then
 		if type(db.char.uitswap) ~= "table" then
 			db.char.uitswap = { active = "", talentActive = "" }
@@ -103,6 +104,41 @@ function Store.Put(name, data, class)
 	return true, cleaned
 end
 
+local function ClassBarLinks(class)
+	local g = Store.Ensure()
+	if not g then return nil end
+	if type(g.talentBarLinks) ~= "table" then
+		g.talentBarLinks = {}
+	end
+	class = class or Store.PlayerClass()
+	if type(g.talentBarLinks[class]) ~= "table" then
+		g.talentBarLinks[class] = {}
+	end
+	return g.talentBarLinks[class]
+end
+
+local function ClearBarLinksTo(barName, class)
+	if type(barName) ~= "string" or barName == "" then return end
+	local links = ClassBarLinks(class)
+	if not links then return end
+	for talentName, linked in pairs(links) do
+		if linked == barName then
+			links[talentName] = nil
+		end
+	end
+end
+
+local function RenameBarLinks(old, new, class)
+	if type(old) ~= "string" or old == "" or type(new) ~= "string" or new == "" then return end
+	local links = ClassBarLinks(class)
+	if not links then return end
+	for talentName, linked in pairs(links) do
+		if linked == old then
+			links[talentName] = new
+		end
+	end
+end
+
 function Store.Delete(name, class)
 	local sets = Store.ClassSets(class)
 	if not sets or type(name) ~= "string" then return false end
@@ -111,6 +147,7 @@ function Store.Delete(name, class)
 	if Store.GetActive() == name then
 		Store.SetActive("")
 	end
+	ClearBarLinksTo(name, class)
 	return true
 end
 
@@ -131,6 +168,7 @@ function Store.Rename(old, new, class)
 	if Store.GetActive() == old then
 		Store.SetActive(cleaned)
 	end
+	RenameBarLinks(old, cleaned, class)
 	return true, cleaned
 end
 
@@ -212,6 +250,10 @@ function Store.TalentDelete(name, class)
 	if Store.GetTalentActive() == name then
 		Store.SetTalentActive("")
 	end
+	local links = ClassBarLinks(class)
+	if links then
+		links[name] = nil
+	end
 	return true
 end
 
@@ -232,6 +274,11 @@ function Store.TalentRename(old, new, class)
 	if Store.GetTalentActive() == old then
 		Store.SetTalentActive(cleaned)
 	end
+	local links = ClassBarLinks(class)
+	if links and links[old] ~= nil then
+		links[cleaned] = links[old]
+		links[old] = nil
+	end
 	return true, cleaned
 end
 
@@ -249,6 +296,40 @@ function Store.SetTalentActive(name)
 	if not db or type(db.char) ~= "table" then return end
 	Store.Ensure()
 	db.char.uitswap.talentActive = type(name) == "string" and name or ""
+end
+
+function Store.GetTalentBarLink(talentName, class)
+	if type(talentName) ~= "string" or talentName == "" then return "" end
+	if not Store.TalentGet(talentName, class) then return "" end
+	local links = ClassBarLinks(class)
+	if not links then return "" end
+	local bar = links[talentName]
+	if type(bar) ~= "string" or bar == "" then return "" end
+	if not Store.Get(bar, class) then
+		links[talentName] = nil
+		return ""
+	end
+	return bar
+end
+
+function Store.SetTalentBarLink(talentName, barName, class)
+	if type(talentName) ~= "string" or talentName == "" then
+		return false, "No profile with that name exists."
+	end
+	if not Store.TalentGet(talentName, class) then
+		return false, "No profile with that name exists."
+	end
+	local links = ClassBarLinks(class)
+	if not links then return false, "Settings are not ready." end
+	if barName == nil or barName == "" or barName == "None" then
+		links[talentName] = nil
+		return true, ""
+	end
+	if type(barName) ~= "string" or not Store.Get(barName, class) then
+		return false, "No action bar profile with that name exists."
+	end
+	links[talentName] = barName
+	return true, barName
 end
 
 local function CopySet(src)
