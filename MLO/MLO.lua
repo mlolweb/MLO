@@ -106,6 +106,10 @@ end
 local function Login()
 	if ns.loggedIn then return end
 	ns.loggedIn = true
+	-- Retry loads that failed while the hub itself was still loading.
+	if ns.Features and ns.Features.LoadEnabled then
+		ns.Features.LoadEnabled()
+	end
 	ns.Minimap.Init()
 	ns.Plugins.StartAll()
 	if ns.UITswap and ns.UITswap.TryImportFromABS and ns.Features and ns.Features.IsEnabled and ns.Features.IsEnabled("uitswap") then
@@ -141,5 +145,8 @@ end)
 
 -- Reload UI: world UI is ready here; catch restore if login timer was too early
 Events.Register(boot, "PLAYER_ENTERING_WORLD", function()
+	if ns.Features and ns.Features.HasUnloadedEnabled and ns.Features.HasUnloadedEnabled() then
+		ns.Features.LoadEnabled()
+	end
 	QueueWindowRestore()
 end)

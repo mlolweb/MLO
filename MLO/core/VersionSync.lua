@@ -16,6 +16,7 @@ local CHECK_EVERY = 10
 local ANNOUNCE_COOLDOWN = 20
 local READY_WAIT = 2
 local MUTE_AFTER = 2
+local CHANNEL_LEVEL = 19
 local DOWNLOAD_URL = "https://www.curseforge.com/wow/addons/mlo"
 
 -- Stable wire IDs. Independent of sidebar / catalog order.
@@ -768,9 +769,18 @@ local function otherChannelReady()
 	return false
 end
 
+-- The client blocks channel writes below level 19.
+local function canUseChannels()
+	if type(UnitLevel) ~= "function" then return true end
+	local level = tonumber(UnitLevel("player"))
+	if not level or level < 1 then return false end
+	return level >= CHANNEL_LEVEL
+end
+
 -- Joining before another numbered channel exists makes MLOv1 channel 1 or 2.
 -- City channels are the usual case. GetChannelList covers instances that have a channel.
 local function joinAllowed()
+	if not canUseChannels() then return false end
 	if not worldOpen() then return false end
 	if rejoinWait > 0 then return false end
 	return otherChannelReady()
@@ -846,6 +856,7 @@ local function joinChannel()
 end
 
 local function sendNow(text)
+	if not canUseChannels() then return false end
 	local id = readChannelId()
 	if not id then
 		channelId = nil
@@ -962,6 +973,13 @@ local function onEvent(self, event, ...)
 	if event == "PLAYER_ENTERING_WORLD" then
 		enteredWorld = true
 		awaitingWorld = true
+		return
+	end
+	if event == "PLAYER_LEVEL_UP" then
+		if canUseChannels() then
+			joinElapsed = JOIN_RETRY
+			pendingWorld = true
+		end
 	end
 end
 
@@ -1025,6 +1043,7 @@ function VS.Start()
 	frame:RegisterEvent("CHAT_MSG_CHANNEL")
 	frame:RegisterEvent("CHAT_MSG_CHANNEL_NOTICE")
 	frame:RegisterEvent("PLAYER_ENTERING_WORLD")
+	frame:RegisterEvent("PLAYER_LEVEL_UP")
 	frame:RegisterEvent("PLAYER_LOGOUT")
 	frame:RegisterEvent("UI_ERROR_MESSAGE")
 	frame:RegisterEvent("CHAT_MSG_SYSTEM")

@@ -333,15 +333,19 @@ local highlightHooked = {}
 local profInsets = {}
 local profChrome = {}
 local profScrollArt = {}
+local profScrollCovers = {}
+local profScrollHidden = {}
 local profWells = {}
-local PROF_SCROLL_TRACK = "Interface\\PaperDollInfoFrame\\UI-Character-ScrollBar"
-local PROF_DETAIL_W, PROF_DETAIL_H, PROF_DETAIL_X, PROF_DETAIL_Y = 342, 456, 346, -70
-local PROF_WELL_COVERS = {
-	{ "Interface\\QuestFrame\\UI-QuestLogDualPane-Left", 16, -528, 112, 26, 16 / 512, 128 / 512, 409 / 512, 413 / 512 },
-	{ "Interface\\QuestFrame\\UI-QuestLogDualPane-Left", 127, -528, 98, 26, 127 / 512, 225 / 512, 409 / 512, 413 / 512 },
-	{ "Interface\\QuestFrame\\UI-QuestLogDualPane-Left", 223, -528, 100, 26, 223 / 512, 323 / 512, 409 / 512, 413 / 512 },
-	{ "Interface\\QuestFrame\\UI-QuestLogDualPane-Right", 606, -528, 104, 26, 78 / 256, 164 / 256, 409 / 512, 413 / 512 },
-}
+local PROF_LEFT_TEX = "Interface\\AddOns\\MLO_ExtraSettings\\media\\ProfLeft"
+local PROF_RIGHT_TEX = "Interface\\AddOns\\MLO_ExtraSettings\\media\\ProfRight"
+local PROF_RIGHT_COORD = 202 / 256
+local PROF_LIST_X, PROF_LIST_Y, PROF_LIST_W, PROF_LIST_H = 22, -82, 278, 408
+local PROF_DETAIL_X, PROF_DETAIL_Y, PROF_DETAIL_W, PROF_DETAIL_H = 354, -82, 308, 408
+local PROF_LIST_GROOVE_X, PROF_LIST_GROOVE_Y, PROF_LIST_GROOVE_W, PROF_LIST_GROOVE_H = 304, -80, 28, 416
+local PROF_DETAIL_GROOVE_X, PROF_DETAIL_GROOVE_Y, PROF_DETAIL_GROOVE_W, PROF_DETAIL_GROOVE_H = 666, -80, 30, 416
+-- Close-button art is inset 7px inside the 32px button, so -8 leaves a 15px icon margin.
+local PROF_CLOSE_X, PROF_CLOSE_Y = -8, -8
+local profToggle = {}
 
 local function ProfOn()
 	return not restoringUI and ES.IsRunning() and ES.Get("EnhanceProfessions")
@@ -419,18 +423,22 @@ end
 
 local function IsOwnChrome(region)
 	if region == profInsets.tradeList or region == profInsets.tradeDetail
-		or region == profInsets.craftList or region == profInsets.craftDetail
-		or region == profChrome.tradeLeft or region == profChrome.tradeRight
-		or region == profChrome.craftLeft or region == profChrome.craftRight then
+		or region == profInsets.craftList or region == profInsets.craftDetail then
 		return true
 	end
-	local key, bag, i
-	for key, bag in pairs(profWells) do
-		if type(bag) == "table" then
-			for i = 1, #bag do
-				if region == bag[i] then return true end
+	local key, val, i
+	for key, val in pairs(profChrome) do
+		if region == val then return true end
+	end
+	for key, val in pairs(profWells) do
+		if type(val) == "table" then
+			for i = 1, #val do
+				if region == val[i] then return true end
 			end
 		end
+	end
+	for key, val in pairs(profScrollCovers) do
+		if region == val then return true end
 	end
 	return false
 end
@@ -464,16 +472,16 @@ local function EnsureChrome(frame, key)
 	end
 	local left, right = profChrome[leftKey], profChrome[rightKey]
 	if left then
-		left:SetTexture("Interface\\QuestFrame\\UI-QuestLogDualPane-Left")
-		left:SetTexCoord(0, 1, 0, 436 / 512)
+		left:SetTexture(PROF_LEFT_TEX)
+		left:SetTexCoord(0, 1, 0, 1)
 		left:ClearAllPoints()
 		left:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
 		left:SetSize(512, PROF_H)
 		left:Show()
 	end
 	if right and left then
-		right:SetTexture("Interface\\QuestFrame\\UI-QuestLogDualPane-Right")
-		right:SetTexCoord(0, 167 / 256, 0, 436 / 512)
+		right:SetTexture(PROF_RIGHT_TEX)
+		right:SetTexCoord(0, PROF_RIGHT_COORD, 0, 1)
 		right:ClearAllPoints()
 		right:SetPoint("TOPLEFT", left, "TOPRIGHT", 0, 0)
 		right:SetSize(PROF_W - 512, PROF_H)
@@ -526,27 +534,145 @@ local function RestoreTrainerScrollTex(saved)
 	end
 end
 
-local function EnsureScrollTrack(scroll, key)
-	if not scroll or not scroll.CreateTexture then return profScrollArt[key] end
-	local tex = profScrollArt[key]
+local function EnsureScrollPiece(scroll, bag, index, top, bottom, height)
+	local tex = bag[index]
 	if not tex then
-		tex = scroll:CreateTexture(nil, "ARTWORK")
-		profScrollArt[key] = tex
+		tex = scroll:CreateTexture(nil, "OVERLAY")
+		bag[index] = tex
 	end
 	tex:SetTexture(PROF_SCROLL_TRACK)
-	tex:SetTexCoord(0, 0.484375, 0.02, 0.98)
-	tex:ClearAllPoints()
-	tex:SetPoint("TOPLEFT", scroll, "TOPRIGHT", -4, 2)
-	tex:SetPoint("BOTTOMLEFT", scroll, "BOTTOMRIGHT", -4, -2)
+	tex:SetTexCoord(0, 0.484375, top, bottom)
 	tex:SetWidth(31)
+	if height then tex:SetHeight(height) end
 	tex:Show()
 	return tex
 end
 
+local function EnsureScrollTrack(scroll, key)
+	if not scroll or not scroll.CreateTexture then return profScrollArt[key] end
+	local bag = profScrollArt[key]
+	if type(bag) ~= "table" then
+		bag = {}
+		profScrollArt[key] = bag
+	end
+	local top = EnsureScrollPiece(scroll, bag, 1, 0, 0.12, 18)
+	local mid = EnsureScrollPiece(scroll, bag, 2, 0.12, 0.88, nil)
+	local bot = EnsureScrollPiece(scroll, bag, 3, 0.88, 1, 18)
+	top:ClearAllPoints()
+	top:SetPoint("TOPLEFT", scroll, "TOPRIGHT", -4, 4)
+	mid:ClearAllPoints()
+	mid:SetPoint("TOPLEFT", top, "BOTTOMLEFT", 0, 0)
+	mid:SetPoint("BOTTOMLEFT", bot, "TOPLEFT", 0, 0)
+	mid:SetWidth(31)
+	bot:ClearAllPoints()
+	bot:SetPoint("BOTTOMLEFT", scroll, "BOTTOMRIGHT", -4, -4)
+	return bag
+end
+
 local function SetScrollTrackShown(key, shown)
-	local tex = profScrollArt[key]
-	if not tex then return end
-	if shown then tex:Show() else tex:Hide() end
+	local bag = profScrollArt[key]
+	if type(bag) ~= "table" then return end
+	local i
+	for i = 1, #bag do
+		if bag[i] then
+			if shown then bag[i]:Show() else bag[i]:Hide() end
+		end
+	end
+end
+
+local function ScrollNeeded(bar, scroll)
+	if bar and bar.GetMinMaxValues then
+		local lo, hi = bar:GetMinMaxValues()
+		if type(lo) == "number" and type(hi) == "number" and hi > lo then
+			return true
+		end
+	end
+	if scroll and scroll.GetVerticalScrollRange then
+		local range = scroll:GetVerticalScrollRange()
+		if type(range) == "number" and range > 0.5 then
+			return true
+		end
+	end
+	return false
+end
+
+local function EnsureScrollCover(frame, key, x, y, w, h)
+	if not frame or not frame.CreateTexture then return profScrollCovers[key] end
+	local tex = profScrollCovers[key]
+	if not tex then
+		tex = frame:CreateTexture(nil, "ARTWORK")
+		profScrollCovers[key] = tex
+		if tex.SetTexture then tex:SetTexture("Interface\\Buttons\\WHITE8X8") end
+		if tex.SetVertexColor then tex:SetVertexColor(10 / 255, 10 / 255, 10 / 255, 1) end
+	end
+	if tex.ClearAllPoints then tex:ClearAllPoints() end
+	if tex.SetPoint then tex:SetPoint("TOPLEFT", frame, "TOPLEFT", x, y) end
+	if tex.SetSize then tex:SetSize(w, h) end
+	return tex
+end
+
+local function SetScrollPlaceholder(key, frame, bar, scroll, x, y, w, h, hideBar)
+	local cover = EnsureScrollCover(frame, key, x, y, w, h)
+	local needed = ScrollNeeded(bar, scroll)
+	if needed then
+		if cover and cover.Hide then cover:Hide() end
+		if hideBar and bar and profScrollHidden[bar] then
+			profScrollHidden[bar] = nil
+			if bar.Show then bar:Show() end
+		end
+	else
+		if cover and cover.Show then cover:Show() end
+		if hideBar and bar and bar.IsShown and bar:IsShown() then
+			profScrollHidden[bar] = true
+			if bar.Hide then bar:Hide() end
+		end
+	end
+end
+
+local function HideScrollCovers(prefix)
+	local keys = { prefix .. "List", prefix .. "Detail" }
+	local i
+	for i = 1, #keys do
+		local cover = profScrollCovers[keys[i]]
+		if cover and cover.Hide then cover:Hide() end
+	end
+end
+
+local function RestoreHiddenScrollBars(names)
+	local i
+	for i = 1, #names do
+		local bar = _G[names[i]]
+		if bar and profScrollHidden[bar] then
+			profScrollHidden[bar] = nil
+			if bar.Show then bar:Show() end
+		end
+	end
+end
+
+local function RefreshTradeScrolls()
+	if not ProfOn() or not TradeSkillFrame then return end
+	SetScrollPlaceholder("tradeList", TradeSkillFrame, TradeSkillListScrollFrameScrollBar, TradeSkillListScrollFrame,
+		PROF_LIST_GROOVE_X, PROF_LIST_GROOVE_Y, PROF_LIST_GROOVE_W, PROF_LIST_GROOVE_H, true)
+	SetScrollPlaceholder("tradeDetail", TradeSkillFrame, TradeSkillDetailScrollFrameScrollBar, TradeSkillDetailScrollFrame,
+		PROF_DETAIL_GROOVE_X, PROF_DETAIL_GROOVE_Y, PROF_DETAIL_GROOVE_W, PROF_DETAIL_GROOVE_H, true)
+end
+
+local function RefreshCraftScrolls()
+	if not ProfOn() or not CraftFrame then return end
+	SetScrollPlaceholder("craftList", CraftFrame, CraftListScrollFrameScrollBar, CraftListScrollFrame,
+		PROF_LIST_GROOVE_X, PROF_LIST_GROOVE_Y, PROF_LIST_GROOVE_W, PROF_LIST_GROOVE_H, true)
+	SetScrollPlaceholder("craftDetail", CraftFrame, CraftDetailScrollFrameScrollBar, CraftDetailScrollFrame,
+		PROF_DETAIL_GROOVE_X, PROF_DETAIL_GROOVE_Y, PROF_DETAIL_GROOVE_W, PROF_DETAIL_GROOVE_H, true)
+end
+
+local scrollRangeHooked = {}
+
+local function HookScrollRange(scroll, refresh)
+	if not scroll or scrollRangeHooked[scroll] or type(scroll.HookScript) ~= "function" then return end
+	scrollRangeHooked[scroll] = true
+	scroll:HookScript("OnScrollRangeChanged", function()
+		if ProfOn() and type(refresh) == "function" then refresh() end
+	end)
 end
 
 local function EnsureWellCovers(frame, key)
@@ -558,7 +684,7 @@ local function EnsureWellCovers(frame, key)
 		local i
 		for i = 1, #PROF_WELL_COVERS do
 			local spec = PROF_WELL_COVERS[i]
-			local tex = frame:CreateTexture(nil, "ARTWORK")
+			local tex = frame:CreateTexture(nil, "OVERLAY")
 			tex:SetTexture(spec[1])
 			tex:SetTexCoord(spec[6], spec[7], spec[8], spec[9])
 			tex:ClearAllPoints()
@@ -584,36 +710,118 @@ local function SetWellCoversShown(key, shown)
 	end
 end
 
+local function RememberFrameTextures(frame, portrait, saved)
+	if not frame or not saved or saved.regionList or not frame.GetRegions then return end
+	saved.regionList = {}
+	local regions = { frame:GetRegions() }
+	local i
+	for i = 1, #regions do
+		local r = regions[i]
+		if r and r ~= portrait and not IsOwnChrome(r) and r.GetObjectType and r:GetObjectType() == "Texture" then
+			saved.regionList[#saved.regionList + 1] = {
+				tex = r,
+				shown = (not r.IsShown or r:IsShown()) and true or false,
+			}
+		end
+	end
+end
+
+local function SaveNamedShown(names, bag)
+	if type(names) ~= "table" or type(bag) ~= "table" then return end
+	local i
+	for i = 1, #names do
+		local name = names[i]
+		local f = _G[name]
+		if f and bag[name] == nil then
+			bag[name] = (not f.IsShown or f:IsShown()) and true or false
+		end
+	end
+end
+
 local function ApplyProfessionChrome(frame, portrait, saved)
 	if not frame then return end
 	if frame.SetBackdrop then frame:SetBackdrop(nil) end
+	RememberFrameTextures(frame, portrait, saved)
 	if frame.GetRegions then
 		local regions = { frame:GetRegions() }
 		local i
 		for i = 1, #regions do
 			local r = regions[i]
 			if r and r.GetObjectType and r:GetObjectType() == "Texture" and r ~= portrait and not IsOwnChrome(r) then
-				if saved and saved.regions[r] == nil then
-					saved.regions[r] = r.IsShown and r:IsShown() and true or false
-				end
 				if r.Hide then r:Hide() end
 			end
 		end
 	end
 end
 
-local function RestoreProfessionChrome(frame, saved)
-	if not frame or not saved then return end
+local function IsBlizzardProfessionTexture(path)
+	if type(path) ~= "string" then return false end
+	return path:find("ClassTrainer", 1, true) or path:find("TradeSkill", 1, true) or path:find("CraftFrame", 1, true)
+end
+
+local function RestoreProfessionChrome(frame, saved, portrait)
+	if not frame then return end
 	if frame.SetBackdrop then frame:SetBackdrop(nil) end
-	local region, shown
-	for region, shown in pairs(saved.regions) do
-		if region then
-			if shown then
-				if region.Show then region:Show() end
-			elseif region.Hide then
-				region:Hide()
+	if saved and type(saved.regionList) == "table" then
+		local i
+		for i = 1, #saved.regionList do
+			local info = saved.regionList[i]
+			local region = info and info.tex
+			if region and not IsOwnChrome(region) then
+				if info.shown then
+					if region.Show then region:Show() end
+				elseif region.Hide then
+					region:Hide()
+				end
 			end
 		end
+	end
+	if frame.GetRegions then
+		local regions = { frame:GetRegions() }
+		local i
+		for i = 1, #regions do
+			local r = regions[i]
+			if r and r ~= portrait and not IsOwnChrome(r) and r.GetObjectType and r:GetObjectType() == "Texture" then
+				local path = r.GetTexture and r:GetTexture()
+				if IsBlizzardProfessionTexture(path) and r.Show then
+					local savedShown = true
+					if saved and type(saved.regionList) == "table" then
+						local j
+						for j = 1, #saved.regionList do
+							if saved.regionList[j].tex == r then
+								savedShown = saved.regionList[j].shown
+								break
+							end
+						end
+					end
+					if savedShown then r:Show() end
+				end
+			end
+		end
+	end
+end
+
+local function RestoredFrameSize(saved)
+	local w = saved and saved.w
+	local h = saved and saved.h
+	if not w or w >= PROF_W - 1 then w = 384 end
+	if not h or h >= PROF_H - 1 then h = 512 end
+	return w, h
+end
+
+local function SizeProfessionButtons(prefix, displayed)
+	local i
+	for i = 1, displayed or 0 do
+		local btn = _G[prefix .. i]
+		if btn and btn.SetWidth then btn:SetWidth(268) end
+	end
+end
+
+local function HideExtraSkillButtons(prefix, displayed)
+	local i
+	for i = (displayed or 8) + 1, (displayed or 8) + PROF_EXTRA_ROWS do
+		local btn = _G[prefix .. i]
+		if btn and btn.Hide then btn:Hide() end
 	end
 end
 
@@ -656,14 +864,54 @@ local function SaveProfession(key, frame, names)
 	return s
 end
 
+local PROF_FONTSTRINGS = {
+	TradeSkillFrameTitleText = true,
+	TradeSkillRankFrameSkillRank = true,
+	CraftFrameTitleText = true,
+}
+
+local function ResetProfessionFontString(fs, height)
+	if not fs then return end
+	if fs.SetWidth then fs:SetWidth(0) end
+	if height and fs.SetHeight then fs:SetHeight(height) end
+end
+
 local function RestoreProfessionLayout(s)
 	local name, pt
 	for name, pt in pairs(s.points) do
 		RestorePoint(_G[name], pt)
-		RestoreSize(_G[name], s.sizes[name])
+		if not PROF_FONTSTRINGS[name] then
+			RestoreSize(_G[name], s.sizes[name])
+		end
 	end
 	for name in pairs(s.shown) do
 		RestoreNamed(name, s.shown)
+	end
+end
+
+local function FixTradeProfessionText(enhanced)
+	ResetProfessionFontString(TradeSkillFrameTitleText)
+	if TradeSkillFrameTitleText and TradeSkillFrame then
+		TradeSkillFrameTitleText:ClearAllPoints()
+		TradeSkillFrameTitleText:SetPoint("TOP", TradeSkillFrame, "TOP", 0, enhanced and -18 or -17)
+	end
+	ResetProfessionFontString(TradeSkillRankFrameSkillRank, 9)
+	if TradeSkillRankFrameSkillRank then
+		TradeSkillRankFrameSkillRank:ClearAllPoints()
+		if enhanced and TradeSkillRankFrame then
+			TradeSkillRankFrameSkillRank:SetPoint("CENTER", TradeSkillRankFrame, "CENTER", 0, 0)
+		elseif TradeSkillFrameTitleText then
+			TradeSkillRankFrameSkillRank:SetPoint("TOP", TradeSkillFrameTitleText, "TOP", 0, -20)
+		end
+		if TradeSkillRankFrameSkillRank.Show then TradeSkillRankFrameSkillRank:Show() end
+	end
+end
+
+local function FixCraftProfessionText(enhanced)
+	ResetProfessionFontString(CraftFrameTitleText)
+	if CraftFrameTitleText and CraftFrame then
+		CraftFrameTitleText:ClearAllPoints()
+		CraftFrameTitleText:SetPoint("TOP", CraftFrame, "TOP", 0, enhanced and -18 or -17)
 	end
 end
 
@@ -683,6 +931,17 @@ local CRAFT_NAMES = {
 	"Craft1", "Craft2", "Craft3", "Craft4", "Craft5", "Craft6", "Craft7", "Craft8",
 }
 
+local TRADE_HIDE_NAMES = {
+	"TradeSkillDetailScrollFrameTop", "TradeSkillDetailScrollFrameBottom",
+	"TradeSkillExpandTabLeft", "TradeSkillHorizontalBarLeft",
+	"TradeSkillFrameBottomLeftTexture", "TradeSkillFrameBottomRightTexture",
+}
+
+local CRAFT_HIDE_NAMES = {
+	"CraftDetailScrollFrameTop", "CraftDetailScrollFrameBottom",
+	"CraftExpandTabLeft", "CraftHorizontalBarLeft",
+}
+
 local function EnhanceTradeSkill()
 	local frame = TradeSkillFrame
 	if not frame then return end
@@ -694,38 +953,50 @@ local function EnhanceTradeSkill()
 	ApplyPanelOverride("TradeSkillFrame", s, 3)
 	frame:SetWidth(PROF_W)
 	frame:SetHeight(PROF_H)
+	SaveNamedShown(TRADE_HIDE_NAMES, s.shown)
 	ApplyProfessionChrome(frame, TradeSkillFramePortrait, s)
 	EnsureChrome(frame, "trade")
-	EnsureInset(frame, "tradeList", "Interface\\RAIDFRAME\\UI-RaidFrame-GroupBg", 304, 361 + PROF_TALL, 16, -72)
-	EnsureInset(frame, "tradeDetail", "Interface\\AchievementFrame\\UI-Achievement-Parchment-Horizontal-Desaturated", PROF_DETAIL_W, PROF_DETAIL_H, PROF_DETAIL_X, PROF_DETAIL_Y)
-	SetInsetShown("tradeList", true)
-	SetInsetShown("tradeDetail", true)
-	EnsureWellCovers(frame, "trade")
-	if TradeSkillFrameTitleText then
-		TradeSkillFrameTitleText:ClearAllPoints()
-		TradeSkillFrameTitleText:SetPoint("TOP", frame, "TOP", 0, -18)
-	end
+	SetInsetShown("tradeList", false)
+	SetInsetShown("tradeDetail", false)
+	SetWellCoversShown("trade", false)
+	FixTradeProfessionText(true)
 	if TradeSkillListScrollFrame then
 		TradeSkillListScrollFrame:ClearAllPoints()
-		TradeSkillListScrollFrame:SetPoint("TOPLEFT", frame, "TOPLEFT", 25, -75)
-		TradeSkillListScrollFrame:SetSize(295, 336 + PROF_TALL)
+		TradeSkillListScrollFrame:SetPoint("TOPLEFT", frame, "TOPLEFT", PROF_LIST_X, PROF_LIST_Y)
+		TradeSkillListScrollFrame:SetSize(PROF_LIST_W, PROF_LIST_H)
 		HideTrainerScrollTex(TradeSkillListScrollFrame, s, "tradeList")
-		EnsureScrollTrack(TradeSkillListScrollFrame, "tradeList")
+		SetScrollTrackShown("tradeList", false)
 	end
 	_G.TRADE_SKILLS_DISPLAYED = s.displayed + PROF_EXTRA_ROWS
 	if TradeSkillHighlightFrame and not highlightHooked.trade then
 		highlightHooked.trade = true
 		hooksecurefunc(TradeSkillHighlightFrame, "Show", function()
 			if ProfOn() and TradeSkillHighlightFrame.SetWidth then
-				TradeSkillHighlightFrame:SetWidth(290)
+				TradeSkillHighlightFrame:SetWidth(268)
 			end
 		end)
 	end
+	if not highlightHooked.tradeUpdate and type(TradeSkillFrame_Update) == "function" then
+		highlightHooked.tradeUpdate = true
+		hooksecurefunc("TradeSkillFrame_Update", function()
+			if ProfOn() then
+				SizeProfessionButtons("TradeSkillSkill", TRADE_SKILLS_DISPLAYED)
+				RefreshTradeScrolls()
+			end
+		end)
+	end
+	if not highlightHooked.tradeSelect and type(TradeSkillFrame_SetSelection) == "function" then
+		highlightHooked.tradeSelect = true
+		hooksecurefunc("TradeSkillFrame_SetSelection", function()
+			if ProfOn() then RefreshTradeScrolls() end
+		end)
+	end
+	HookScrollRange(TradeSkillDetailScrollFrame, RefreshTradeScrolls)
 	if TradeSkillDetailScrollFrame then
 		TradeSkillDetailScrollFrame:ClearAllPoints()
-		TradeSkillDetailScrollFrame:SetPoint("TOPLEFT", frame, "TOPLEFT", 352, -74)
-		TradeSkillDetailScrollFrame:SetSize(298, 336 + PROF_TALL)
-		EnsureScrollTrack(TradeSkillDetailScrollFrame, "tradeDetail")
+		TradeSkillDetailScrollFrame:SetPoint("TOPLEFT", frame, "TOPLEFT", PROF_DETAIL_X, PROF_DETAIL_Y)
+		TradeSkillDetailScrollFrame:SetSize(PROF_DETAIL_W, PROF_DETAIL_H)
+		SetScrollTrackShown("tradeDetail", false)
 	end
 	HideNamed("TradeSkillDetailScrollFrameTop", s.shown)
 	HideNamed("TradeSkillDetailScrollFrameBottom", s.shown)
@@ -733,10 +1004,6 @@ local function EnhanceTradeSkill()
 	HideNamed("TradeSkillHorizontalBarLeft", s.shown)
 	HideNamed("TradeSkillFrameBottomLeftTexture", s.shown)
 	HideNamed("TradeSkillFrameBottomRightTexture", s.shown)
-	if TradeSkillRankFrameSkillRank and TradeSkillRankFrame then
-		TradeSkillRankFrameSkillRank:ClearAllPoints()
-		TradeSkillRankFrameSkillRank:SetPoint("TOP", TradeSkillRankFrame, "TOP", 0, -1)
-	end
 	if TradeSkillCreateButton and TradeSkillCancelButton then
 		TradeSkillCreateButton:ClearAllPoints()
 		TradeSkillCreateButton:SetPoint("RIGHT", TradeSkillCancelButton, "LEFT", -1, 0)
@@ -745,11 +1012,11 @@ local function EnhanceTradeSkill()
 		TradeSkillCancelButton:SetSize(80, 22)
 		if CLOSE then TradeSkillCancelButton:SetText(CLOSE) end
 		TradeSkillCancelButton:ClearAllPoints()
-		TradeSkillCancelButton:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -42, 54)
+		TradeSkillCancelButton:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -28, 18)
 	end
 	if TradeSkillFrameCloseButton then
 		TradeSkillFrameCloseButton:ClearAllPoints()
-		TradeSkillFrameCloseButton:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -30, -8)
+		TradeSkillFrameCloseButton:SetPoint("TOPRIGHT", frame, "TOPRIGHT", PROF_CLOSE_X, PROF_CLOSE_Y)
 	end
 	if TradeSkillInvSlotDropDown then
 		TradeSkillInvSlotDropDown:ClearAllPoints()
@@ -777,6 +1044,8 @@ local function EnhanceTradeSkill()
 	if frame.IsShown and frame:IsShown() and type(TradeSkillFrame_Update) == "function" then
 		TradeSkillFrame_Update()
 	end
+	SizeProfessionButtons("TradeSkillSkill", TRADE_SKILLS_DISPLAYED)
+	RefreshTradeScrolls()
 	if type(UpdateUIPanelPositions) == "function" then UpdateUIPanelPositions() end
 end
 
@@ -784,31 +1053,39 @@ local function RestoreTradeSkill()
 	local frame = TradeSkillFrame
 	local s = profSaved.trade
 	if not frame or not s or not profApplied.trade then return end
-	if s.w then frame:SetWidth(s.w) end
-	if s.h then frame:SetHeight(s.h) end
-	RestoreProfessionChrome(frame, s)
-	if UIPanelWindows and s.panel then UIPanelWindows.TradeSkillFrame = s.panel end
-	RestoreProfessionLayout(s)
-	RestoreTrainerScrollTex(s)
-	if TradeSkillCancelButton and EXIT then TradeSkillCancelButton:SetText(EXIT) end
-	if s.displayed then _G.TRADE_SKILLS_DISPLAYED = s.displayed end
-	local i
-	if s.displayed then
-		for i = s.displayed + 1, s.displayed + PROF_EXTRA_ROWS do
-			local btn = _G["TradeSkillSkill" .. i]
-			if btn then btn:Hide() end
-		end
-	end
+	local rw, rh = RestoredFrameSize(s)
+	frame:SetWidth(rw)
+	frame:SetHeight(rh)
+	SetChromeShown("trade", false)
 	SetInsetShown("tradeList", false)
 	SetInsetShown("tradeDetail", false)
-	SetChromeShown("trade", false)
 	SetWellCoversShown("trade", false)
 	SetScrollTrackShown("tradeList", false)
 	SetScrollTrackShown("tradeDetail", false)
+	HideScrollCovers("trade")
+	RestoreHiddenScrollBars({
+		"TradeSkillListScrollFrameScrollBar",
+		"TradeSkillDetailScrollFrameScrollBar",
+	})
+	RestoreProfessionChrome(frame, s, TradeSkillFramePortrait)
+	if UIPanelWindows and s.panel then UIPanelWindows.TradeSkillFrame = s.panel end
+	RestoreProfessionLayout(s)
+	RestoreTrainerScrollTex(s)
+	if TradeSkillListScrollFrame and (not s.sizes or not s.sizes.TradeSkillListScrollFrame) then
+		TradeSkillListScrollFrame:SetSize(296, 130)
+	end
+	if TradeSkillDetailScrollFrame and (not s.sizes or not s.sizes.TradeSkillDetailScrollFrame) then
+		TradeSkillDetailScrollFrame:SetSize(297, 176)
+	end
+	if TradeSkillCancelButton and EXIT then TradeSkillCancelButton:SetText(EXIT) end
+	_G.TRADE_SKILLS_DISPLAYED = s.displayed or 8
+	HideExtraSkillButtons("TradeSkillSkill", TRADE_SKILLS_DISPLAYED)
 	profApplied.trade = nil
 	if frame.IsShown and frame:IsShown() and type(TradeSkillFrame_Update) == "function" then
 		TradeSkillFrame_Update()
 	end
+	RestoreProfessionChrome(frame, s, TradeSkillFramePortrait)
+	FixTradeProfessionText(false)
 	if type(UpdateUIPanelPositions) == "function" then UpdateUIPanelPositions() end
 end
 
@@ -823,38 +1100,50 @@ local function EnhanceCraft()
 	ApplyPanelOverride("CraftFrame", s, 4)
 	frame:SetWidth(PROF_W)
 	frame:SetHeight(PROF_H)
+	SaveNamedShown(CRAFT_HIDE_NAMES, s.shown)
 	ApplyProfessionChrome(frame, CraftFramePortrait, s)
 	EnsureChrome(frame, "craft")
-	EnsureInset(frame, "craftList", "Interface\\RAIDFRAME\\UI-RaidFrame-GroupBg", 304, 361 + PROF_TALL, 16, -72)
-	EnsureInset(frame, "craftDetail", "Interface\\AchievementFrame\\UI-Achievement-Parchment-Horizontal-Desaturated", PROF_DETAIL_W, PROF_DETAIL_H, PROF_DETAIL_X, PROF_DETAIL_Y)
-	SetInsetShown("craftList", true)
-	SetInsetShown("craftDetail", true)
-	EnsureWellCovers(frame, "craft")
-	if CraftFrameTitleText then
-		CraftFrameTitleText:ClearAllPoints()
-		CraftFrameTitleText:SetPoint("TOP", frame, "TOP", 0, -18)
-	end
+	SetInsetShown("craftList", false)
+	SetInsetShown("craftDetail", false)
+	SetWellCoversShown("craft", false)
+	FixCraftProfessionText(true)
 	if CraftListScrollFrame then
 		CraftListScrollFrame:ClearAllPoints()
-		CraftListScrollFrame:SetPoint("TOPLEFT", frame, "TOPLEFT", 25, -75)
-		CraftListScrollFrame:SetSize(295, 336 + PROF_TALL)
+		CraftListScrollFrame:SetPoint("TOPLEFT", frame, "TOPLEFT", PROF_LIST_X, PROF_LIST_Y)
+		CraftListScrollFrame:SetSize(PROF_LIST_W, PROF_LIST_H)
 		HideTrainerScrollTex(CraftListScrollFrame, s, "craftList")
-		EnsureScrollTrack(CraftListScrollFrame, "craftList")
+		SetScrollTrackShown("craftList", false)
 	end
 	_G.CRAFTS_DISPLAYED = s.displayed + PROF_EXTRA_ROWS
 	if CraftHighlightFrame and not highlightHooked.craft then
 		highlightHooked.craft = true
 		hooksecurefunc(CraftHighlightFrame, "Show", function()
 			if ProfOn() and CraftHighlightFrame.SetWidth then
-				CraftHighlightFrame:SetWidth(290)
+				CraftHighlightFrame:SetWidth(268)
 			end
 		end)
 	end
+	if not highlightHooked.craftUpdate and type(CraftFrame_Update) == "function" then
+		highlightHooked.craftUpdate = true
+		hooksecurefunc("CraftFrame_Update", function()
+			if ProfOn() then
+				SizeProfessionButtons("Craft", CRAFTS_DISPLAYED)
+				RefreshCraftScrolls()
+			end
+		end)
+	end
+	if not highlightHooked.craftSelect and type(CraftFrame_SetSelection) == "function" then
+		highlightHooked.craftSelect = true
+		hooksecurefunc("CraftFrame_SetSelection", function()
+			if ProfOn() then RefreshCraftScrolls() end
+		end)
+	end
+	HookScrollRange(CraftDetailScrollFrame, RefreshCraftScrolls)
 	if CraftDetailScrollFrame then
 		CraftDetailScrollFrame:ClearAllPoints()
-		CraftDetailScrollFrame:SetPoint("TOPLEFT", frame, "TOPLEFT", 352, -74)
-		CraftDetailScrollFrame:SetSize(298, 336 + PROF_TALL)
-		EnsureScrollTrack(CraftDetailScrollFrame, "craftDetail")
+		CraftDetailScrollFrame:SetPoint("TOPLEFT", frame, "TOPLEFT", PROF_DETAIL_X, PROF_DETAIL_Y)
+		CraftDetailScrollFrame:SetSize(PROF_DETAIL_W, PROF_DETAIL_H)
+		SetScrollTrackShown("craftDetail", false)
 	end
 	HideNamed("CraftDetailScrollFrameTop", s.shown)
 	HideNamed("CraftDetailScrollFrameBottom", s.shown)
@@ -866,16 +1155,18 @@ local function EnhanceCraft()
 	end
 	if CraftCancelButton then
 		CraftCancelButton:ClearAllPoints()
-		CraftCancelButton:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -42, 54)
+		CraftCancelButton:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -28, 18)
 	end
 	if CraftFrameCloseButton then
 		CraftFrameCloseButton:ClearAllPoints()
-		CraftFrameCloseButton:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -30, -8)
+		CraftFrameCloseButton:SetPoint("TOPRIGHT", frame, "TOPRIGHT", PROF_CLOSE_X, PROF_CLOSE_Y)
 	end
 	profApplied.craft = true
 	if frame.IsShown and frame:IsShown() and type(CraftFrame_Update) == "function" then
 		CraftFrame_Update()
 	end
+	SizeProfessionButtons("Craft", CRAFTS_DISPLAYED)
+	RefreshCraftScrolls()
 	if type(UpdateUIPanelPositions) == "function" then UpdateUIPanelPositions() end
 end
 
@@ -883,31 +1174,119 @@ local function RestoreCraft()
 	local frame = CraftFrame
 	local s = profSaved.craft
 	if not frame or not s or not profApplied.craft then return end
-	if s.w then frame:SetWidth(s.w) end
-	if s.h then frame:SetHeight(s.h) end
-	RestoreProfessionChrome(frame, s)
-	if UIPanelWindows and s.panel then UIPanelWindows.CraftFrame = s.panel end
-	RestoreProfessionLayout(s)
-	RestoreTrainerScrollTex(s)
-	if s.displayed then _G.CRAFTS_DISPLAYED = s.displayed end
-	local i
-	if s.displayed then
-		for i = s.displayed + 1, s.displayed + PROF_EXTRA_ROWS do
-			local btn = _G["Craft" .. i]
-			if btn then btn:Hide() end
-		end
-	end
+	local rw, rh = RestoredFrameSize(s)
+	frame:SetWidth(rw)
+	frame:SetHeight(rh)
+	SetChromeShown("craft", false)
 	SetInsetShown("craftList", false)
 	SetInsetShown("craftDetail", false)
-	SetChromeShown("craft", false)
 	SetWellCoversShown("craft", false)
 	SetScrollTrackShown("craftList", false)
 	SetScrollTrackShown("craftDetail", false)
+	HideScrollCovers("craft")
+	RestoreHiddenScrollBars({
+		"CraftListScrollFrameScrollBar",
+		"CraftDetailScrollFrameScrollBar",
+	})
+	RestoreProfessionChrome(frame, s, CraftFramePortrait)
+	if UIPanelWindows and s.panel then UIPanelWindows.CraftFrame = s.panel end
+	RestoreProfessionLayout(s)
+	RestoreTrainerScrollTex(s)
+	if CraftListScrollFrame and (not s.sizes or not s.sizes.CraftListScrollFrame) then
+		CraftListScrollFrame:SetSize(296, 130)
+	end
+	if CraftDetailScrollFrame and (not s.sizes or not s.sizes.CraftDetailScrollFrame) then
+		CraftDetailScrollFrame:SetSize(297, 176)
+	end
+	_G.CRAFTS_DISPLAYED = s.displayed or 8
+	HideExtraSkillButtons("Craft", CRAFTS_DISPLAYED)
 	profApplied.craft = nil
 	if frame.IsShown and frame:IsShown() and type(CraftFrame_Update) == "function" then
 		CraftFrame_Update()
 	end
+	RestoreProfessionChrome(frame, s, CraftFramePortrait)
+	FixCraftProfessionText(false)
 	if type(UpdateUIPanelPositions) == "function" then UpdateUIPanelPositions() end
+end
+
+local function SetToggleTextures(btn, kind)
+	if not btn then return end
+	local base = kind == "max" and "Interface\\Buttons\\UI-Panel-BiggerButton-" or "Interface\\Buttons\\UI-Panel-SmallerButton-"
+	if btn.SetNormalTexture then btn:SetNormalTexture(base .. "Up") end
+	if btn.SetPushedTexture then btn:SetPushedTexture(base .. "Down") end
+	if btn.SetHighlightTexture then btn:SetHighlightTexture(base .. "Highlight") end
+	local hi = btn.GetHighlightTexture and btn:GetHighlightTexture()
+	if hi and hi.SetBlendMode then hi:SetBlendMode("ADD") end
+end
+
+local TOGGLE_NAMES = {
+	tradeMax = "MLOESProfTradeMax",
+	tradeMin = "MLOESProfTradeMin",
+	craftMax = "MLOESProfCraftMax",
+	craftMin = "MLOESProfCraftMin",
+}
+
+local function EnsureToggleButton(frame, slot, kind, tip)
+	local btn = profToggle[slot]
+	if not btn and frame then
+		btn = CreateFrame("Button", TOGGLE_NAMES[slot], frame)
+		btn:SetSize(32, 32)
+		if btn.SetFrameLevel and frame.GetFrameLevel then
+			btn:SetFrameLevel(frame:GetFrameLevel() + 8)
+		end
+		SetToggleTextures(btn, kind)
+		btn:SetScript("OnClick", function()
+			if not ES.IsRunning() then return end
+			ES.Set("EnhanceProfessions", kind == "max")
+		end)
+		btn:SetScript("OnEnter", function(self)
+			if not GameTooltip then return end
+			GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+			GameTooltip:SetText(tip, 1, 1, 1)
+			GameTooltip:Show()
+		end)
+		btn:SetScript("OnLeave", function()
+			if GameTooltip then GameTooltip:Hide() end
+		end)
+		profToggle[slot] = btn
+	end
+	return btn
+end
+
+local function HideProfessionToggles()
+	local slot, btn
+	for slot, btn in pairs(profToggle) do
+		if btn and btn.Hide then btn:Hide() end
+	end
+end
+
+local function UpdateProfessionToggles(frame, close, key)
+	if not frame or not close then return end
+	if not ES.IsRunning() or restoringUI then
+		local maxBtn, minBtn = profToggle[key .. "Max"], profToggle[key .. "Min"]
+		if maxBtn then maxBtn:Hide() end
+		if minBtn then minBtn:Hide() end
+		return
+	end
+	local maxBtn = EnsureToggleButton(frame, key .. "Max", "max", "Maximize")
+	local minBtn = EnsureToggleButton(frame, key .. "Min", "min", "Minimize")
+	if ProfOn() then
+		if close.ClearAllPoints then close:ClearAllPoints() end
+		if close.SetPoint then close:SetPoint("TOPRIGHT", frame, "TOPRIGHT", PROF_CLOSE_X, PROF_CLOSE_Y) end
+		if maxBtn then maxBtn:Hide() end
+		if minBtn then
+			minBtn:ClearAllPoints()
+			minBtn:SetPoint("RIGHT", close, "LEFT", 2, 0)
+			minBtn:Show()
+		end
+	else
+		if maxBtn then
+			maxBtn:ClearAllPoints()
+			maxBtn:SetPoint("RIGHT", close, "LEFT", 2, 0)
+			maxBtn:Show()
+		end
+		if minBtn then minBtn:Hide() end
+	end
 end
 
 local function ApplyProfessions()
@@ -918,6 +1297,8 @@ local function ApplyProfessions()
 		RestoreTradeSkill()
 		RestoreCraft()
 	end
+	UpdateProfessionToggles(TradeSkillFrame, TradeSkillFrameCloseButton, "trade")
+	UpdateProfessionToggles(CraftFrame, CraftFrameCloseButton, "craft")
 end
 
 ---------------------------------------------------------------------------
@@ -1383,6 +1764,7 @@ function M:Disable()
 	restoringUI = true
 	ApplyQuestLog()
 	ApplyProfessions()
+	HideProfessionToggles()
 	restoringUI = nil
 end
 

@@ -500,9 +500,30 @@ function Features.LoadOne(id)
 	if Features.IsLoaded(id) then return true end
 	local name = Features.ResolveAddon(f.addon)
 	if not name then return false end
-	if EnableAddOn then EnableAddOn(name) end
-	local ok = LoadAddOn(name)
-	return ok and true or Features.IsLoaded(id)
+	if type(EnableAddOn) == "function" then
+		pcall(EnableAddOn, name)
+	end
+	if type(LoadAddOn) ~= "function" then
+		return Features.IsLoaded(id)
+	end
+	pcall(LoadAddOn, name)
+	return Features.IsLoaded(id)
+end
+
+function Features.HasUnloadedEnabled()
+	local _, f
+	for _, f in ipairs(catalog) do
+		if Features.IsEnabled(f.id) and Features.IsPresent(f.id) and not Features.IsLoaded(f.id) then
+			return true
+		end
+	end
+	return false
+end
+
+local function ActivateLoaded()
+	if not ns.Plugins then return end
+	if ns.Plugins.InitializeAll then ns.Plugins.InitializeAll() end
+	if ns.loggedIn and ns.Plugins.StartAll then ns.Plugins.StartAll() end
 end
 
 function Features.LoadEnabled()
@@ -512,6 +533,13 @@ function Features.LoadEnabled()
 			Features.LoadOne(f.id)
 		end
 	end
+	-- A LoadAddOn during another addon's load can fail once. Try leftovers again.
+	for _, f in ipairs(catalog) do
+		if Features.IsEnabled(f.id) and not Features.IsLoaded(f.id) then
+			Features.LoadOne(f.id)
+		end
+	end
+	ActivateLoaded()
 end
 
 function Features.GetConflicts(id)
