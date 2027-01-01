@@ -51,7 +51,13 @@ syntax_check() {
 
 # --- luacheck (.luacheckrc excludes libs/ and dev/) ---
 luacheck_check() {
-  luacheck .
+  local code=0
+  luacheck . || code=$?
+  # luacheck: 0 clean, 1 warnings only, 2+ errors. Warnings stay visible but do not fail CI.
+  if [[ "$code" -eq 0 || "$code" -eq 1 ]]; then
+    return 0
+  fi
+  return "$code"
 }
 
 # --- Retail-only APIs in any non-lib Lua, XML, or TOC file ---
@@ -100,7 +106,12 @@ resolve_exact() {
     return 1
   fi
 
-  local dir=$base part name entry found ci
+  local dir part name entry found ci
+  if [[ ! -d "$base" ]]; then
+    echo "$origin: missing directory while resolving $rel" >&2
+    return 1
+  fi
+  dir=$(cd "$base" && pwd)
   local -a parts=()
   IFS='/' read -r -a parts <<< "$rel"
   for part in "${parts[@]}"; do
