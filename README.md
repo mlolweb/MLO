@@ -15,7 +15,7 @@ Open it with `/mlo`.
 * **Version:** 1.5
 * **Client:** World of Warcraft 3.3.5a (Interface 30300)
 * **Window:** `/mlo`
-* **Credits:** [Credits](CREDITS.md)
+* [Credits](CREDITS.md)
 
 ***
 
