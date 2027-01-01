@@ -406,7 +406,7 @@ local function Layout(width)
 	left:SetWidth(half)
 	right:SetWidth(half)
 	list:SetWidth(max(half - 16, 80))
-	if nameEdit then nameEdit:SetWidth(max(half - 8, 80)) end
+	if nameEdit then nameEdit:SetWidth(170) end
 	if createEdit then createEdit:SetWidth(max(half - 8, 80)) end
 	if statusText then statusText:SetWidth(max(width - 4, 80)) end
 	if errorText then errorText:SetWidth(max(width - 4, 80)) end
@@ -521,7 +521,7 @@ local function Build()
 	editor:SetHeight(78)
 	editor:Hide()
 
-	nameEdit = MakeEdit(editor, 180)
+	nameEdit = MakeEdit(editor, 170)
 	nameEdit:SetPoint("TOPLEFT", 0, 0)
 	nameEdit:SetScript("OnEnterPressed", function()
 		DoSaveSelected()
