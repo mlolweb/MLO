@@ -2,7 +2,7 @@
 
 **MLO** rebuilds the best of several 3.3.5a addons into one modern window.
 
-The notes below keep the original wording where a feature was rebuilt from another addon, and they name the authors whose work inspired that rebuild.
+This page gives some additional information about the features & mentions to addons that was directly or indirectly part of feature development.
 
 ***
 
