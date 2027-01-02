@@ -159,9 +159,79 @@ local catalog = {
 
 local byId = {}
 local stubs = {}
+local extras = {}
+local catalogAddon = {}
 
 for _, f in ipairs(catalog) do
 	byId[f.id] = f
+	catalogAddon[string.lower(f.addon)] = true
+end
+
+local function ExtraId(folder)
+	if type(folder) ~= "string" then return nil end
+	local low = string.lower(folder)
+	if string.sub(low, 1, 4) ~= "mlo_" then return nil end
+	local id = string.lower((string.gsub(string.sub(folder, 5), "_", "")))
+	if id == "" or not id:match("^%a[%w]*$") or byId[id] then return nil end
+	return id
+end
+
+local function StripAddonTitle(title, fallback)
+	if type(title) ~= "string" or title == "" then return fallback end
+	title = string.gsub(title, "|c%x%x%x%x%x%x%x%x", "")
+	title = string.gsub(title, "|r", "")
+	title = string.gsub(title, "^MLO%s*", "")
+	title = U.Trim(title)
+	if title == "" then return fallback end
+	return title
+end
+
+function Features.RefreshExtras()
+	extras = {}
+	local n = 0
+	if GetNumAddOns then n = tonumber(GetNumAddOns()) or 0 end
+	local i
+	for i = 1, n do
+		local name, title = GetAddOnInfo(i)
+		if type(name) == "string" and name ~= "" and not catalogAddon[string.lower(name)] then
+			local id = ExtraId(name)
+			if id then
+				extras[id] = {
+					id = id,
+					addon = name,
+					name = StripAddonTitle(title, id),
+					category = "Plugins",
+					desc = "",
+					icon = "Interface\\Icons\\INV_Misc_Gear_01",
+					defaultEnabled = true,
+				}
+			end
+		end
+	end
+	return extras
+end
+
+local function Def(id)
+	if type(id) ~= "string" then return nil end
+	if byId[id] then return byId[id] end
+	if extras[id] then return extras[id] end
+	Features.RefreshExtras()
+	return extras[id]
+end
+
+function Features.NeedsReload(id)
+	return Def(id) ~= nil
+end
+
+function Features.IterateExtras()
+	Features.RefreshExtras()
+	local list = {}
+	local _, f
+	for _, f in pairs(extras) do
+		list[#list + 1] = f
+	end
+	sort(list, function(a, b) return a.id < b.id end)
+	return ipairs(list)
 end
 
 function Features.ResolveAddon(folder)
@@ -211,7 +281,7 @@ end
 
 function Features.OriginalName(id)
 	if type(id) ~= "string" or id == "" then return "" end
-	local f = byId[id]
+	local f = Def(id)
 	if f and f.name then return tostring(f.name) end
 	local P = ns.Plugins and ns.Plugins.Find and ns.Plugins.Find(id)
 	if P and P.name then return tostring(P.name) end
@@ -312,7 +382,7 @@ function Features.IsFavorite(id)
 end
 
 local function FavoriteKnown(id)
-	return byId[id] or (ns.Plugins and ns.Plugins.Find and ns.Plugins.Find(id))
+	return Def(id) or (ns.Plugins and ns.Plugins.Find and ns.Plugins.Find(id))
 end
 
 local function SyncFavoriteOrder(ui)
@@ -407,21 +477,21 @@ function Features.SetFavoriteOrder(ids)
 end
 
 function Features.IsPresent(id)
-	local f = byId[id]
+	local f = Def(id)
 	if not f then return false end
 	return Features.ResolveAddon(f.addon) ~= nil
 end
 
 function Features.IsLoaded(id)
-	local f = byId[id]
+	local f = Def(id)
 	if not f then return false end
-	if IsAddOnLoaded(f.addon) then return true end
+	if IsAddOnLoaded and IsAddOnLoaded(f.addon) then return true end
 	local name = Features.ResolveAddon(f.addon)
-	return name and IsAddOnLoaded(name) and true or false
+	return name and IsAddOnLoaded and IsAddOnLoaded(name) and true or false
 end
 
 function Features.Record(id)
-	local f = byId[id]
+	local f = Def(id)
 	if not f or not ns.db then return nil end
 	local plugins = ns.db.profile.plugins
 	local rec = plugins[id]
@@ -473,7 +543,7 @@ end
 -- Enable/disable preference only. Load/Start happens on login (or profile load).
 function Features.SetEnabled(id, on)
 	on = on and true or false
-	local f = byId[id]
+	local f = Def(id)
 	if not f then return false end
 	local P = ns.Plugins and ns.Plugins.Find(id)
 	if P then
@@ -494,8 +564,21 @@ function Features.SetEnabled(id, on)
 	return true
 end
 
+local function ShouldLoad(id)
+	local f = Def(id)
+	if not f then return false end
+	if byId[id] then return Features.IsEnabled(id) end
+	local plugins = ns.db and ns.db.profile and ns.db.profile.plugins
+	local rec = plugins and plugins[id]
+	if type(rec) == "table" and rec.enabled ~= nil then
+		return rec.enabled and true or false
+	end
+	-- First discovery: load once so the addon can register and apply its own default.
+	return true
+end
+
 function Features.LoadOne(id)
-	local f = byId[id]
+	local f = Def(id)
 	if not f then return false end
 	if Features.IsLoaded(id) then return true end
 	local name = Features.ResolveAddon(f.addon)
@@ -517,6 +600,12 @@ function Features.HasUnloadedEnabled()
 			return true
 		end
 	end
+	Features.RefreshExtras()
+	for _, f in pairs(extras) do
+		if ShouldLoad(f.id) and Features.IsPresent(f.id) and not Features.IsLoaded(f.id) then
+			return true
+		end
+	end
 	return false
 end
 
@@ -527,15 +616,26 @@ local function ActivateLoaded()
 end
 
 function Features.LoadEnabled()
+	Features.RefreshExtras()
 	local _, f
 	for _, f in ipairs(catalog) do
 		if Features.IsEnabled(f.id) then
 			Features.LoadOne(f.id)
 		end
 	end
+	for _, f in pairs(extras) do
+		if ShouldLoad(f.id) then
+			Features.LoadOne(f.id)
+		end
+	end
 	-- A LoadAddOn during another addon's load can fail once. Try leftovers again.
 	for _, f in ipairs(catalog) do
 		if Features.IsEnabled(f.id) and not Features.IsLoaded(f.id) then
+			Features.LoadOne(f.id)
+		end
+	end
+	for _, f in pairs(extras) do
+		if ShouldLoad(f.id) and not Features.IsLoaded(f.id) then
 			Features.LoadOne(f.id)
 		end
 	end
@@ -568,7 +668,7 @@ function Features.GetAdapter(id)
 		local P = ns.Plugins.Find(id)
 		if P then return P end
 	end
-	local f = byId[id]
+	local f = Def(id)
 	if not f then return nil end
 	local stub = stubs[id]
 	if stub then return stub end

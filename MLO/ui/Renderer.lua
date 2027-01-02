@@ -267,7 +267,7 @@ function R.Init(parentPane)
 	header.switch:SetPoint("TOPRIGHT", child, "TOPRIGHT", -PAD, -PAD - 2)
 	header.switch.onToggle = function(self, v)
 		if current and current.isPlugin then
-			if ns.Features and ns.Features.Get(current.id) then
+			if ns.Features and ns.Features.NeedsReload and ns.Features.NeedsReload(current.id) then
 				ns.Features.SetEnabled(current.id, v)
 			elseif v then
 				current:Enable()
@@ -277,7 +277,7 @@ function R.Init(parentPane)
 		end
 	end
 	header.switch:SetScript("OnEnter", function(self)
-		local live = current and current.isPlugin and not (ns.Features and ns.Features.Get and ns.Features.Get(current.id))
+		local live = current and current.isPlugin and not (ns.Features and ns.Features.NeedsReload and ns.Features.NeedsReload(current.id))
 		if live then
 			T.Tooltip(self, "Enabled", "Turns this on or off now.")
 		else

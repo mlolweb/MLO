@@ -88,10 +88,10 @@ function Plugins.SetEnabled(P, on)
 	if on and P.id == "uitswap" and ns.UITswap and ns.UITswap.TryImportFromABS then
 		ns.UITswap.TryImportFromABS()
 	end
-	-- Catalog feature addons: enable and disable only take effect after Reload UI.
+	-- Feature addons: enable and disable only take effect after Reload UI.
 	-- Do not Start, Stop, or run OnDisable from the toggle; the loaded feature keeps running.
-	-- Non-catalog plugins (tests / future in-hub) still start/stop live.
-	local isFeature = ns.Features and ns.Features.Get(P.id)
+	-- Non-addon plugins (tests / future in-hub) still start/stop live.
+	local isFeature = ns.Features and ns.Features.NeedsReload and ns.Features.NeedsReload(P.id)
 	if not isFeature then
 		if on then Start(P) else Stop(P) end
 	end
@@ -274,7 +274,7 @@ function Plugins.OnProfileChanged(deferCatalog)
 				U.CopyDefaults(rec.settings, P.defaults)
 			end
 			P.db = rec.settings
-			local isFeature = ns.Features and ns.Features.Get(P.id)
+			local isFeature = ns.Features and ns.Features.NeedsReload and ns.Features.NeedsReload(P.id)
 			if deferCatalog and isFeature then
 				-- Saved profile is updated; loaded feature keeps running with this session's state.
 			else
@@ -318,7 +318,7 @@ end
 function MLO:GetPlugin(id) return Plugins.Find(id) end
 function MLO:IteratePlugins() return ipairs(order) end
 function MLO:EnablePlugin(id)
-	if ns.Features and ns.Features.Get(id) then
+	if ns.Features and ns.Features.NeedsReload and ns.Features.NeedsReload(id) then
 		return ns.Features.SetEnabled(id, true)
 	end
 	local P = Plugins.Find(id)
@@ -326,7 +326,7 @@ function MLO:EnablePlugin(id)
 	return false
 end
 function MLO:DisablePlugin(id)
-	if ns.Features and ns.Features.Get(id) then
+	if ns.Features and ns.Features.NeedsReload and ns.Features.NeedsReload(id) then
 		return ns.Features.SetEnabled(id, false)
 	end
 	local P = Plugins.Find(id)

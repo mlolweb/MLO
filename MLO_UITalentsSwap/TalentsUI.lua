@@ -172,10 +172,6 @@ local function OpenLinkDrop()
 			return
 		end
 		RefreshLinkBox()
-		local match = Talents.MatchingLearnedProfile and Talents.MatchingLearnedProfile()
-		if match == selected and ns.UITalentsSwap and ns.UITalentsSwap.RequestLinkedBarSwap then
-			ns.UITalentsSwap.RequestLinkedBarSwap(true)
-		end
 	end)
 end
 

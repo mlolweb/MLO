@@ -77,7 +77,7 @@ local function CreateRow(parent)
 	r.switch.knob:SetWidth(10); r.switch.knob:SetHeight(10)
 	r.switch:SetPoint("RIGHT", -6, 0)
 	r.switch.onToggle = function(self, v)
-		local feat = ns.Features and ns.Features.Get and ns.Features.Get(r.id)
+		local feat = ns.Features and ns.Features.NeedsReload and ns.Features.NeedsReload(r.id)
 		if feat and ns.Features.SetEnabled then
 			ns.Features.SetEnabled(r.id, v)
 		else
@@ -139,7 +139,7 @@ local function StyleRow(r)
 	if r.isPlugin then
 		local on = PluginOn(r.id)
 		local present = true
-		if ns.Features and ns.Features.Get and ns.Features.Get(r.id) and ns.Features.IsPresent then
+		if ns.Features and ns.Features.NeedsReload and ns.Features.NeedsReload(r.id) and ns.Features.IsPresent then
 			present = ns.Features.IsPresent(r.id) and true or false
 		end
 		r.switch:SetChecked(on)
@@ -401,6 +401,14 @@ function Win.RefreshSidebar()
 				tip = (tip ~= "" and (tip .. "\n\n") or "") .. "Not loaded this session (enable and reload)."
 			end
 			addFeature(f.id, DisplayOf(f.id, f.name), f.icon, tip, f.category)
+		end
+		if ns.Features.IterateExtras then
+			for _, f in ns.Features.IterateExtras() do
+				if not (ns.Plugins and ns.Plugins.Find and ns.Plugins.Find(f.id)) then
+					local tip = "Not loaded this session (enable and reload)."
+					addFeature(f.id, DisplayOf(f.id, f.name), f.icon, tip, f.category)
+				end
+			end
 		end
 		if ns.Plugins and ns.Plugins.order then
 			for _, P in ipairs(ns.Plugins.order) do

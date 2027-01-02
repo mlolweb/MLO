@@ -143,12 +143,20 @@ end
 
 local SWAP_DELAY = 0.4
 local swapTimer
+local settleTimer
 local lastAppliedMatch
+local lastLearnedKey
+local settleKey
+local loadQuiet = true
+local swapAfterTalentChange = false
 local pendingCombat = false
 local incompleteRetry = false
 local readyTries = 0
+local settleTries = 0
 local ScheduleLinkedBarSwap
 local TryLinkedBarSwap
+local ScheduleLoadSettle
+local HandleLearnedTalentEvent
 
 local function InCombat()
 	return InCombatLockdown and InCombatLockdown() and true or false
@@ -157,6 +165,32 @@ end
 local function CancelSwapTimer()
 	if swapTimer and swapTimer.Cancel then swapTimer:Cancel() end
 	swapTimer = nil
+end
+
+local function CancelSettleTimer()
+	if settleTimer and settleTimer.Cancel then settleTimer:Cancel() end
+	settleTimer = nil
+end
+
+local function LearnedKey()
+	if not UTS.Talents or not UTS.Talents.ReadLearned then return nil end
+	if UTS.Talents.TalentInfoReady and not UTS.Talents.TalentInfoReady() then return nil end
+	local learned = UTS.Talents.ReadLearned()
+	if not learned or type(learned.ranks) ~= "table" then return nil end
+	local group = UTS.Talents.ActiveGroup and UTS.Talents.ActiveGroup() or 1
+	local parts = { tostring(group) }
+	local tab
+	for tab = 1, 3 do
+		local row = learned.ranks[tab]
+		if type(row) == "table" then
+			local i
+			for i = 1, #row do
+				parts[#parts + 1] = tostring(row[i] or 0)
+			end
+		end
+		parts[#parts + 1] = "/"
+	end
+	return table.concat(parts, ",")
 end
 
 ScheduleLinkedBarSwap = function()
@@ -171,7 +205,81 @@ ScheduleLinkedBarSwap = function()
 	end
 end
 
+ScheduleLoadSettle = function()
+	CancelSettleTimer()
+	loadQuiet = true
+	if P and P.After then
+		settleTimer = P:After(SWAP_DELAY, function()
+			settleTimer = nil
+			local key = LearnedKey()
+			if not key then
+				settleTries = settleTries + 1
+				if settleTries < 25 then
+					ScheduleLoadSettle()
+				end
+				return
+			end
+			settleTries = 0
+			if settleKey ~= key then
+				settleKey = key
+				lastLearnedKey = key
+				ScheduleLoadSettle()
+				return
+			end
+			lastLearnedKey = key
+			loadQuiet = false
+		end)
+	else
+		lastLearnedKey = LearnedKey()
+		settleKey = lastLearnedKey
+		loadQuiet = false
+	end
+end
+
+local function BeginLoadQuiet()
+	CancelSwapTimer()
+	swapAfterTalentChange = false
+	pendingCombat = false
+	incompleteRetry = false
+	lastAppliedMatch = nil
+	readyTries = 0
+	settleTries = 0
+	settleKey = nil
+	ScheduleLoadSettle()
+end
+
+HandleLearnedTalentEvent = function()
+	local key = LearnedKey()
+	if loadQuiet then
+		if key then
+			if (lastLearnedKey and key ~= lastLearnedKey) or not settleTimer then
+				settleKey = nil
+				ScheduleLoadSettle()
+			end
+			lastLearnedKey = key
+		end
+		return
+	end
+	if not key then
+		if swapAfterTalentChange or pendingCombat or incompleteRetry then
+			ScheduleLinkedBarSwap()
+		end
+		return
+	end
+	if key == lastLearnedKey then
+		return
+	end
+	lastLearnedKey = key
+	swapAfterTalentChange = true
+	incompleteRetry = false
+	lastAppliedMatch = nil
+	ScheduleLinkedBarSwap()
+end
+
 TryLinkedBarSwap = function()
+	if not swapAfterTalentChange and not pendingCombat and not incompleteRetry then
+		return
+	end
 	if not UTS.Talents or not UTS.Bars or not UTS.Store then return end
 	if UTS.Talents.TalentInfoReady and not UTS.Talents.TalentInfoReady() then
 		readyTries = readyTries + 1
@@ -186,9 +294,11 @@ TryLinkedBarSwap = function()
 		lastAppliedMatch = nil
 		pendingCombat = false
 		incompleteRetry = false
+		swapAfterTalentChange = false
 		return
 	end
 	if match == lastAppliedMatch and not pendingCombat and not incompleteRetry then
+		swapAfterTalentChange = false
 		return
 	end
 	local bar = UTS.Store.GetTalentBarLink and UTS.Store.GetTalentBarLink(match) or ""
@@ -196,6 +306,7 @@ TryLinkedBarSwap = function()
 		lastAppliedMatch = match
 		pendingCombat = false
 		incompleteRetry = false
+		swapAfterTalentChange = false
 		return
 	end
 	if InCombat() then
@@ -225,6 +336,7 @@ TryLinkedBarSwap = function()
 		return
 	end
 	incompleteRetry = false
+	swapAfterTalentChange = false
 	lastAppliedMatch = match
 	if UTS.UI and UTS.UI.Refresh then UTS.UI.Refresh() end
 	if MLO and MLO.Print then
@@ -234,14 +346,6 @@ TryLinkedBarSwap = function()
 			MLO:Print("Restored action bar profile " .. bar .. " for talents " .. match .. ".")
 		end
 	end
-end
-
-function UTS.RequestLinkedBarSwap(force)
-	if force then
-		lastAppliedMatch = nil
-		incompleteRetry = false
-	end
-	ScheduleLinkedBarSwap()
 end
 
 function def:OnEnable()
@@ -259,17 +363,19 @@ function def:OnEnable()
 	self:RegisterEvent("PLAYER_ENTERING_WORLD")
 	self:RegisterEvent("SPELLS_CHANGED")
 	watchTries = 0
-	lastAppliedMatch = nil
-	pendingCombat = false
-	incompleteRetry = false
-	readyTries = 0
 	EnsureResetWatch()
-	ScheduleLinkedBarSwap()
+	BeginLoadQuiet()
 end
 
 function def:OnDisable()
 	CancelSwapTimer()
+	CancelSettleTimer()
+	loadQuiet = true
+	lastLearnedKey = nil
+	settleKey = nil
+	settleTries = 0
 	lastAppliedMatch = nil
+	swapAfterTalentChange = false
 	pendingCombat = false
 	incompleteRetry = false
 	if UTS.UI then UTS.UI.Unmount() end
@@ -292,13 +398,13 @@ end
 function def:PLAYER_TALENT_UPDATE()
 	RefreshMounted()
 	ScheduleResetCheck()
-	ScheduleLinkedBarSwap()
+	HandleLearnedTalentEvent()
 end
 
 function def:CHARACTER_POINTS_CHANGED()
 	RefreshMounted()
 	ScheduleResetCheck()
-	ScheduleLinkedBarSwap()
+	HandleLearnedTalentEvent()
 end
 
 function def:ACTIVE_TALENT_GROUP_CHANGED()
@@ -306,16 +412,14 @@ function def:ACTIVE_TALENT_GROUP_CHANGED()
 	if UTS.Talents and UTS.Talents.SnapshotResetWatch then
 		UTS.Talents.SnapshotResetWatch()
 	end
-	lastAppliedMatch = nil
-	ScheduleLinkedBarSwap()
+	HandleLearnedTalentEvent()
 end
 
 function def:SPELLS_CHANGED()
-	if lastAppliedMatch and not incompleteRetry and not pendingCombat then
-		local match = UTS.Talents and UTS.Talents.MatchingLearnedProfile and UTS.Talents.MatchingLearnedProfile()
-		if match == lastAppliedMatch then return end
+	if loadQuiet then return end
+	if swapAfterTalentChange or pendingCombat or incompleteRetry then
+		ScheduleLinkedBarSwap()
 	end
-	ScheduleLinkedBarSwap()
 end
 
 function def:PLAYER_ENTERING_WORLD()
@@ -324,8 +428,7 @@ function def:PLAYER_ENTERING_WORLD()
 		UTS.Talents.SnapshotResetWatch()
 	end
 	EnsureResetWatch()
-	lastAppliedMatch = nil
-	ScheduleLinkedBarSwap()
+	BeginLoadQuiet()
 	if P and P.After then
 		P:After(0.2, function()
 			if UTS.Talents and UTS.Talents.SnapshotResetWatch then

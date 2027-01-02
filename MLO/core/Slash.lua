@@ -78,13 +78,13 @@ function Slash.Handle(msg)
 	elseif cmd == "minimap" then
 		ns.Minimap.Toggle()
 	elseif cmd == "enable" or cmd == "disable" then
-		local feat = ns.Features and ns.Features.Get(rest)
+		local feat = ns.Features and ns.Features.NeedsReload and ns.Features.NeedsReload(rest)
 		local P = Plugins.Find(rest)
 		if not feat and not P then
 			MLO:Print("Unknown plugin '" .. rest .. "'. Plugins: " .. PluginList())
 		else
-			local id = (feat and feat.id) or (P and P.id) or rest
-			local name = ShownName(id, (feat and feat.name) or (P and P.name) or rest)
+			local id = (P and P.id) or rest
+			local name = ShownName(id, (P and P.name) or rest)
 			if ns.Features and feat then
 				ns.Features.SetEnabled(rest, cmd == "enable")
 			elseif cmd == "enable" then
@@ -117,7 +117,7 @@ function Slash.Handle(msg)
 			return
 		end
 		local P = Plugins.Find(cmd)
-		local feat = ns.Features and ns.Features.Get(cmd)
+		local feat = ns.Features and ns.Features.NeedsReload and ns.Features.NeedsReload(cmd)
 		if P then
 			if type(P.slash) == "function" then
 				U.SafeCall(P.slash, P, rest)
@@ -125,7 +125,7 @@ function Slash.Handle(msg)
 				MLO:OpenWindow(P.id)
 			end
 		elseif feat then
-			MLO:OpenWindow(feat.id)
+			MLO:OpenWindow(cmd)
 		else
 			MLO:Print("Unknown command '" .. cmd .. "'. Type /mlo help")
 		end
